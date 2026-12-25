@@ -1,0 +1,11 @@
+{
+  "name": "Cámara de bebés",
+  "short_name": "Cámara bebés",
+  "description": "Vigilabebés entre dos móviles, directo y sin servidores.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#10141c",
+  "theme_color": "#10141c",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
