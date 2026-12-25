@@ -1,6 +1,6 @@
 // Caché para que la aplicación abra sin conexión a Internet una vez visitada.
 // Estrategia: red primero (para recibir actualizaciones) y caché como respaldo.
-const CACHE = 'camara-bebes-v1';
+const CACHE = 'camara-bebes-v2';
 const ASSETS = [
   './', 'index.html', 'style.css', 'app.js',
   'vendor/qrcode.js', 'vendor/jsQR.js',

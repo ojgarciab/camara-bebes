@@ -66,6 +66,11 @@
     </details>
 
     <p id="tx-error" class="error" hidden></p>
+    <pre id="tx-fail" class="diag" hidden></pre>
+    <details id="tx-diag-box" class="manual">
+      <summary>Diagnóstico de conexión</summary>
+      <pre id="tx-diag" class="diag">Sin datos todavía.</pre>
+    </details>
     <p id="tx-tip" class="hint" hidden>Deja este móvil enchufado y con esta página abierta: si se bloquea o cambias de aplicación, la cámara se detiene.</p>
   </main>
 
@@ -130,6 +135,12 @@
     </section>
 
     <p id="rx-error" class="error" hidden></p>
+    <pre id="rx-fail" class="diag" hidden></pre>
+    <button id="rx-retry" hidden>Volver a emparejar</button>
+    <details id="rx-diag-box" class="manual">
+      <summary>Diagnóstico de conexión</summary>
+      <pre id="rx-diag" class="diag">Sin datos todavía.</pre>
+    </details>
   </main>
 
   <script src="vendor/qrcode.js"></script>
