@@ -11,6 +11,8 @@
 </head>
 <body>
 
+  <p id="awake-warn" class="error" hidden></p>
+
   <!-- ───────────── Inicio ───────────── -->
   <main id="home" class="view">
     <h1>Cámara de bebés</h1>
@@ -44,12 +46,13 @@
       <p class="hint">Cuando el receptor muestre su código, apunta esta cámara hacia su pantalla.</p>
     </section>
 
-    <div class="preview-box">
+    <div id="tx-preview-box" class="preview-box" data-off="Cámara apagada · solo audio">
       <video id="tx-preview" autoplay playsinline muted></video>
     </div>
 
     <div class="actions">
       <button id="tx-flip">Cambiar de cámara</button>
+      <button id="tx-video" hidden>Solo audio (apagar cámara)</button>
       <button id="tx-dim" hidden>Apagar pantalla</button>
     </div>
 
@@ -111,6 +114,7 @@
     <section id="rx-monitor" hidden>
       <div class="video-box">
         <video id="rx-video" autoplay playsinline></video>
+        <div id="rx-noimg" class="noimg" hidden>Solo audio<small>El emisor no está enviando imagen</small></div>
         <button id="rx-unmute" class="overlay-btn" hidden>Toca para activar el sonido</button>
         <div id="rx-lost" class="lost" hidden>
           <strong>Conexión perdida</strong>
@@ -118,6 +122,7 @@
         </div>
       </div>
 
+      <div class="side">
       <div class="meter" aria-hidden="true">
         <div id="rx-level" class="meter-level"></div>
         <div id="rx-mark" class="meter-mark"></div>
@@ -131,6 +136,7 @@
       <div class="actions">
         <button id="rx-mute">Silenciar altavoz</button>
         <button id="rx-full">Pantalla completa</button>
+      </div>
       </div>
     </section>
 

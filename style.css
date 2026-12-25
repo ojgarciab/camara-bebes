@@ -198,9 +198,17 @@ body.alarm .status { color: #fff; }
 }
 #dim p { color: #333; font-size: .85rem; text-align: center; }
 
-@media (orientation: landscape) and (max-height: 32rem) {
-  .view { max-width: none; }
-  .video-box video { max-height: 70vh; }
+/* En horizontal, el medidor y los controles del receptor pasan a la derecha del vídeo. */
+@media (orientation: landscape) {
+  #rx.live { max-width: none; }
+  #rx.live #rx-monitor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem);
+    align-items: start;
+    gap: 1rem;
+  }
+  #rx.live .video-box video { max-height: calc(100vh - 5.5rem); max-height: calc(100dvh - 5.5rem); }
+  #rx.live .actions button { flex-basis: 100%; }
 }
 
 .diag {
@@ -213,4 +221,39 @@ body.alarm .status { color: #fff; }
   white-space: pre-wrap;
   word-break: break-all;
   user-select: all;
+}
+
+#awake-warn {
+  max-width: 32rem;
+  margin: .75rem auto 0;
+  font-size: .9rem;
+}
+
+@media (max-width: 34rem) { #awake-warn { margin-left: 1rem; margin-right: 1rem; } }
+
+.side { display: flex; flex-direction: column; gap: .9rem; }
+
+.noimg {
+  position: absolute;
+  inset: 0;
+  background: #05070b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  font-size: 1.3rem;
+}
+.noimg small { font-size: .85rem; color: var(--muted); }
+
+.preview-box { position: relative; }
+.preview-box.off video { visibility: hidden; }
+.preview-box.off::after {
+  content: attr(data-off);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
 }

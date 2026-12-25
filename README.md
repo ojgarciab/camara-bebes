@@ -13,11 +13,13 @@ La imagen y el sonido viajan directamente de un móvil al otro por la red local 
 
 Si no puedes escanear (por ejemplo, un receptor sin cámara), cada pantalla tiene un desplegable para copiar y pegar los mismos códigos como texto.
 
+En el emisor, una vez conectado, puedes pasar a **solo audio** (apaga la cámara y sigue emitiendo el micrófono) y volver al vídeo cuando quieras.
+
 En el receptor puedes ajustar el umbral de aviso (la marca blanca del medidor), silenciar el altavoz y pasar a pantalla completa. Si la conexión se pierde, el fondo parpadea en ámbar y el móvil vibra; hay que volver a emparejar.
 
 ## Limitaciones
 
-- **Misma red local.** Sin STUN/TURN no se atraviesan routers: no funciona con un móvil en la wifi y otro con datos. Tampoco en wifis de invitados que aíslan a los clientes entre sí.
+- **Misma red local.** Sin STUN/TURN no se atraviesan routers: no funciona con un móvil en la wifi y otro con datos. Tampoco en wifis de invitados que aíslan a los clientes entre sí. Algunos routers aíslan además a los dispositivos wifi entre sí («aislamiento de clientes/AP»): en ese caso el emparejamiento falla y hay que desactivar esa opción o usar el punto de acceso de uno de los móviles.
 - **El emisor debe quedarse con la página abierta y la pantalla encendida.** Los navegadores móviles cortan la cámara al bloquear el móvil o cambiar de aplicación. La página mantiene la pantalla activa y ofrece «Apagar pantalla» (fondo negro) para no molestar; conviene dejarlo enchufado.
 - **Hay que emparejar de nuevo** tras cualquier corte, porque no existe un servidor que restablezca la conexión.
 - No es un dispositivo de seguridad certificado: úsalo como ayuda, no como única supervisión.

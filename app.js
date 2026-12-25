@@ -46,17 +46,43 @@ function stopStream(stream) {
   if (stream) for (const t of stream.getTracks()) t.stop();
 }
 
-/* Mantiene la pantalla encendida mientras la página esté visible. */
-let wakeLock = null;
+/*
+ * Mantiene la pantalla encendida. Si el móvil se bloquea, el navegador detiene
+ * la cámara y la conexión se pierde sin remedio, así que el bloqueo se pide,
+ * se vuelve a pedir cada vez que el sistema lo suelta (al cambiar de
+ * aplicación, al aparecer un diálogo de permisos…) y se avisa si no se consigue.
+ */
+const awake = { wanted: false, pending: false, lock: null, error: '' };
+
 async function keepAwake() {
-  if (!('wakeLock' in navigator)) return;
-  try {
-    wakeLock = await navigator.wakeLock.request('screen');
-  } catch (_) { /* batería baja, etc. */ }
+  awake.wanted = true;
+  if (awake.lock || awake.pending || document.visibilityState !== 'visible') return;
+  awake.pending = true;
+  if (!('wakeLock' in navigator)) {
+    awake.error = 'este navegador no lo permite';
+  } else {
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      awake.lock = lock;
+      awake.error = '';
+      lock.addEventListener('release', () => {
+        if (awake.lock === lock) awake.lock = null;
+        keepAwake();
+      });
+    } catch (err) {
+      awake.error = err.name === 'NotAllowedError' ? 'el sistema lo ha denegado (¿ahorro de batería activado?)' : String(err.message || err);
+    }
+  }
+  awake.pending = false;
+  const warn = $('awake-warn');
+  warn.hidden = !!awake.lock;
+  if (!awake.lock) {
+    warn.textContent = 'No se puede mantener la pantalla encendida: ' + awake.error + '. Si este móvil se bloquea, ' +
+      'la conexión se corta. Desactiva el ahorro de batería o alarga el tiempo de bloqueo de pantalla en los ajustes.';
+  }
 }
-document.addEventListener('visibilitychange', () => {
-  if (wakeLock && document.visibilityState === 'visible') keepAwake();
-});
+document.addEventListener('visibilitychange', () => { if (awake.wanted) keepAwake(); });
+setInterval(() => { if (awake.wanted && !awake.lock) keepAwake(); }, 5000);
 
 /* ─────────────── Códigos de emparejamiento ─────────────── */
 
@@ -423,6 +449,7 @@ async function describePeer(pc, local, remote) {
         `recibidas ${r.requestsReceived || 0}`);
     });
   } catch (_) { /* estadísticas no disponibles */ }
+  out.push('Pantalla mantenida encendida: ' + (awake.lock ? 'sí' : 'no' + (awake.error ? ' (' + awake.error + ')' : '')));
   out.push('Navegador: ' + navigator.userAgent);
   return out.join('\n');
 }
@@ -438,7 +465,7 @@ const FAIL_HELP = 'No se ha podido establecer la conexión directa entre los dos
 
 /* ───────────────────────── Emisor ───────────────────────── */
 
-const tx = { stream: null, pc: null, local: null, remote: null, stopScan: null, facing: 'environment', busy: false };
+const tx = { videoSender: null, stream: null, pc: null, local: null, remote: null, stopScan: null, facing: 'environment', busy: false };
 
 async function startTx() {
   show('tx');
@@ -466,6 +493,11 @@ function txVideoConstraints() {
 async function txNewOffer() {
   if (tx.stopScan) tx.stopScan();
   if (tx.pc) { tx.pc.onconnectionstatechange = null; tx.pc.close(); }
+  tx.videoSender = null;
+  // Para emparejar hace falta la cámara (lee el QR del receptor), aunque se estuviera en solo audio.
+  if (!tx.stream.getVideoTracks().length && !await txSetVideo(true)) return;
+  $('tx-video').hidden = true;
+  $('tx-flip').hidden = false;
   $('tx-pair').hidden = false;
   $('tx-manual').hidden = false;
   $('tx-dim').hidden = true;
@@ -476,6 +508,7 @@ async function txNewOffer() {
   const pc = tx.pc = newPeer();
   // Audio primero y vídeo después: el orden de las secciones del SDP es fijo.
   for (const track of [...tx.stream.getAudioTracks(), ...tx.stream.getVideoTracks()]) pc.addTrack(track, tx.stream);
+  tx.videoSender = pc.getSenders().find((s) => s.track && s.track.kind === 'video') || null;
 
   let wasConnected = false;
   tx.remote = null;
@@ -490,8 +523,9 @@ async function txNewOffer() {
         $('tx-manual').hidden = true;
         $('tx-error').hidden = true;
         $('tx-dim').hidden = false;
+        $('tx-video').hidden = false;
         $('tx-tip').hidden = false;
-        setStatus($('tx-status'), 'Emitiendo', 'ok');
+        setStatus($('tx-status'), tx.stream.getVideoTracks().length ? 'Emitiendo' : 'Emitiendo solo audio', 'ok');
         break;
       case 'disconnected':
         setStatus($('tx-status'), 'Reconectando…', 'bad');
@@ -566,12 +600,42 @@ async function txFlipCamera() {
     const fresh = (await navigator.mediaDevices.getUserMedia({ video: txVideoConstraints() })).getVideoTracks()[0];
     tx.stream.removeTrack(old);
     tx.stream.addTrack(fresh);
-    const sender = tx.pc && tx.pc.getSenders().find((s) => s.track === old);
-    if (sender) await sender.replaceTrack(fresh);
+    if (tx.videoSender) await tx.videoSender.replaceTrack(fresh);
     $('tx-preview').srcObject = tx.stream;
   } catch (err) {
     showError($('tx-error'), err);
   }
+}
+
+/*
+ * Modo solo audio: se apaga la cámara de verdad (no se envía una imagen en
+ * negro), lo que ahorra batería y ancho de banda. El micrófono sigue emitiendo.
+ * Devuelve true si el vídeo quedó en el estado pedido.
+ */
+async function txSetVideo(on) {
+  const current = tx.stream.getVideoTracks()[0];
+  try {
+    if (!on && current) {
+      if (tx.videoSender) await tx.videoSender.replaceTrack(null);
+      current.stop();
+      tx.stream.removeTrack(current);
+    } else if (on && !current) {
+      const fresh = (await navigator.mediaDevices.getUserMedia({ video: txVideoConstraints() })).getVideoTracks()[0];
+      tx.stream.addTrack(fresh);
+      if (tx.videoSender) await tx.videoSender.replaceTrack(fresh);
+      $('tx-preview').srcObject = tx.stream;
+    }
+  } catch (err) {
+    showError($('tx-error'), err);
+    return false;
+  }
+  $('tx-preview-box').classList.toggle('off', !on);
+  $('tx-flip').hidden = !on;
+  $('tx-video').textContent = on ? 'Solo audio (apagar cámara)' : 'Volver a emitir vídeo';
+  if (tx.pc && tx.pc.connectionState === 'connected') {
+    setStatus($('tx-status'), on ? 'Emitiendo' : 'Emitiendo solo audio', 'ok');
+  }
+  return true;
 }
 
 /* ───────────────────────── Receptor ───────────────────────── */
@@ -622,6 +686,9 @@ function rxTeardown() {
   if (rx.pc) { rx.pc.onconnectionstatechange = null; rx.pc.close(); rx.pc = null; }
   clearInterval(rx.meterTimer); rx.meterTimer = null;
   $('rx-video').srcObject = null;
+  $('rx').classList.remove('live');
+  $('rx-noimg').hidden = true;
+  rx.frames = -1; rx.still = 0;
   $('rx-lost').hidden = true;
   $('rx-retry').hidden = true;
   $('rx-fail').hidden = true;
@@ -676,6 +743,7 @@ function rxOnState(pc) {
   switch (pc.connectionState) {
     case 'connected':
       rx.connected = true;
+      $('rx').classList.add('live');
       $('rx-answer').hidden = true;
       $('rx-manual').hidden = true;
       $('rx-monitor').hidden = false;
@@ -722,6 +790,23 @@ async function rxPlay() {
     // El navegador exige un toque para reproducir con sonido.
     $('rx-unmute').hidden = false;
   }
+}
+
+/*
+ * Detecta que han dejado de llegar imágenes (el emisor ha pasado a solo audio)
+ * para decirlo en pantalla en vez de dejar congelado el último fotograma.
+ */
+async function rxWatchVideo() {
+  const pc = rx.pc;
+  if (!pc || pc.connectionState !== 'connected') return;
+  let frames = 0;
+  try {
+    (await pc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'video') frames = r.framesReceived || r.framesDecoded || 0; });
+  } catch (_) { return; }
+  if (pc !== rx.pc) return;
+  rx.still = frames === rx.frames ? (rx.still || 0) + 1 : 0;
+  rx.frames = frames;
+  $('rx-noimg').hidden = rx.still < 3;
 }
 
 /* Medidor de nivel del sonido recibido y resaltado del fondo. */
@@ -799,6 +884,7 @@ function init() {
   for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => location.reload();
 
   $('tx-flip').onclick = txFlipCamera;
+  $('tx-video').onclick = () => txSetVideo(!tx.stream.getVideoTracks().length);
   $('tx-dim').onclick = () => { $('dim').hidden = false; };
   $('dim').onclick = () => { $('dim').hidden = true; };
   $('tx-copy').onclick = () => copyFrom($('tx-code'), $('tx-copy'));
@@ -820,6 +906,7 @@ function init() {
 
   // Panel de diagnóstico: se refresca solo mientras está desplegado.
   setInterval(async () => {
+    rxWatchVideo();
     for (const [side, id] of [[tx, 'tx'], [rx, 'rx']]) {
       const pc = side.pc;
       if (!pc) continue;
