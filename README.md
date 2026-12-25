@@ -24,13 +24,22 @@ En el receptor puedes ajustar el umbral de aviso (la marca blanca del medidor), 
 
 ## Dónde alojarla
 
-Los navegadores solo dan acceso a la cámara en páginas servidas por **HTTPS** (o `localhost`), así que los ficheros tienen que servirse desde algún sitio con HTTPS: GitHub Pages, o cualquier servidor estático de tu propia red. Ese alojamiento solo entrega los ficheros; nunca ve ni retransmite vídeo, audio ni los códigos de emparejamiento. Tras la primera visita un *service worker* guarda la aplicación en caché y se abre también sin Internet.
+Los navegadores solo dan acceso a la cámara en páginas servidas por **HTTPS** (o `localhost`), así que los ficheros tienen que servirse desde algún sitio con HTTPS. Ese alojamiento solo entrega los ficheros; nunca ve ni retransmite vídeo, audio ni los códigos de emparejamiento. Tras la primera visita un *service worker* guarda la aplicación en caché y se abre también sin Internet.
+
+### GitHub Pages
+
+El repositorio ya está preparado: no hay paso de compilación y todas las rutas son relativas.
+
+1. En GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**.
+2. Elige la rama que contenga la aplicación y la carpeta `/ (root)`, y guarda.
+3. Al cabo de un minuto estará en `https://ojgarciab.github.io/camara-bebes/`.
 
 Para probar en un ordenador: `python3 -m http.server` y abrir `http://localhost:8000` en dos pestañas.
 
 ## Cómo funciona
 
-- `app.js` crea la conexión `RTCPeerConnection` sin `iceServers`. La oferta y la respuesta SDP (con los candidatos ICE locales ya incluidos) se recortan, se comprimen con `CompressionStream` y se codifican en base32 dentro de un QR.
+- `app.js` crea la conexión `RTCPeerConnection` sin `iceServers`.
+- El QR no lleva el SDP entero (varios kilobytes), sino solo lo imprescindible: credenciales ICE, huella del certificado DTLS, dirección y puerto locales y, en el caso del emisor, tres números de códec y extensión. Son unos 65-80 bytes en base32, que dan un QR de 33-37 módulos de lado. Cada móvil reconstruye el SDP del otro a partir de una plantilla fija (audio Opus y vídeo VP8, solo de emisor a receptor).
 - El emisor lee el QR de respuesta con la misma cámara que está emitiendo.
 - El receptor mide el nivel RMS del audio recibido con Web Audio y lo compara con el umbral.
 - `vendor/` contiene las bibliotecas de QR (generación: qrcode-generator, MIT; lectura cuando el navegador no trae `BarcodeDetector`: jsQR, Apache-2.0).
