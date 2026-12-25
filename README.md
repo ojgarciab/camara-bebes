@@ -28,11 +28,7 @@ Los navegadores solo dan acceso a la cámara en páginas servidas por **HTTPS** 
 
 ### GitHub Pages
 
-El repositorio ya está preparado: no hay paso de compilación y todas las rutas son relativas.
-
-1. En GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**.
-2. Elige la rama que contenga la aplicación y la carpeta `/ (root)`, y guarda.
-3. Al cabo de un minuto estará en `https://ojgarciab.github.io/camara-bebes/`.
+El flujo `.github/workflows/pages.yml` publica el repositorio tal cual (no hay paso de compilación y todas las rutas son relativas) cada vez que se sube algo a `master`. Requiere tener **Settings → Pages → Source: GitHub Actions**. La aplicación queda en `https://ojgarciab.github.io/camara-bebes/`.
 
 Para probar en un ordenador: `python3 -m http.server` y abrir `http://localhost:8000` en dos pestañas.
 
