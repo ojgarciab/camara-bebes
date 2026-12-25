@@ -588,7 +588,7 @@ async function txNewOffer() {
   tx.pc = tx.remote = null;
   // Para emparejar hace falta la cámara (lee el QR del receptor), aunque se estuviera en solo audio.
   if (!tx.stream.getVideoTracks().length && !await txSetVideo(true)) return;
-  $('dim').hidden = true;
+  txDim(false);
   $('tx-video').hidden = true;
   $('tx-repair').hidden = true;
   $('tx-flip').hidden = false;
@@ -755,6 +755,27 @@ async function txAcceptAnswer(text) {
     tx.busy = false;
   }
 }
+
+/*
+ * «Apagar pantalla»: la pantalla debe seguir encendida para que el navegador no
+ * detenga la emisión, así que se cubre de negro a pantalla completa, lo que
+ * además oculta las barras del navegador y del sistema, que seguirían brillando.
+ */
+function txDim(on) {
+  const dim = $('dim');
+  dim.hidden = !on;
+  if (on) {
+    const full = dim.requestFullscreen || dim.webkitRequestFullscreen;
+    if (full) Promise.resolve(full.call(dim, { navigationUI: 'hide' })).catch(() => {});
+  } else if (document.fullscreenElement === dim) {
+    document.exitFullscreen().catch(() => {});
+  } else if (document.webkitFullscreenElement === dim && document.webkitExitFullscreen) {
+    document.webkitExitFullscreen();
+  }
+}
+
+// Si se sale de pantalla completa con el gesto de «atrás», se quita también el fondo negro.
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) $('dim').hidden = true; });
 
 /* Cambia la pista de vídeo (o la quita, con null) en todas las conexiones del emisor. */
 async function txReplaceVideo(track) {
@@ -1240,8 +1261,8 @@ function init() {
 
   $('tx-flip').onclick = txFlipCamera;
   $('tx-video').onclick = () => txSetVideo(!tx.stream.getVideoTracks().length);
-  $('tx-dim').onclick = () => { $('dim').hidden = false; };
-  $('dim').onclick = () => { $('dim').hidden = true; };
+  $('tx-dim').onclick = () => txDim(true);
+  $('dim').onclick = () => txDim(false);
   $('tx-copy').onclick = () => copyFrom($('tx-code'), $('tx-copy'));
   $('tx-use').onclick = async () => {
     if (!await txAcceptAnswer($('tx-paste').value) && $('tx-error').hidden) {

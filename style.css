@@ -196,7 +196,10 @@ body.alarm .status { color: #fff; }
   justify-content: center;
   padding: 2rem;
 }
-#dim p { color: #333; font-size: .85rem; text-align: center; }
+#dim::backdrop { background: #000; }
+/* El aviso se desvanece a los pocos segundos para que la pantalla quede totalmente negra. */
+#dim p { color: #555; font-size: .85rem; text-align: center; animation: dim-hint 1s 4s forwards; }
+@keyframes dim-hint { to { opacity: 0; } }
 
 /* En horizontal, el medidor y los controles del receptor pasan a la derecha del vídeo. */
 @media (orientation: landscape) {
