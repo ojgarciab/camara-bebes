@@ -11,7 +11,7 @@
 
 const $ = (id) => document.getElementById(id);
 
-const PREFIX = 'CB2';            // versión del formato de los códigos
+const PREFIX = 'CB3';            // versión del formato de los códigos
 const ALARM_HOLD_MS = 2000;      // el fondo sigue resaltado este tiempo tras el último pico
 const METER_FLOOR_DB = -60;      // extremo izquierdo del medidor
 const DEFAULT_THRESHOLD_DB = -30;
@@ -202,7 +202,16 @@ function parseLocalSdp(sdp) {
   };
 }
 
-/* type: 'offer' | 'answer'. info: resultado de parseLocalSdp. */
+/*
+ * Etiqueta de un byte derivada del ufrag del emisor. La respuesta la lleva
+ * dentro para que el emisor descarte códigos de un emparejamiento anterior
+ * (cada oferta nueva tiene un ufrag distinto).
+ */
+function pairTag(ufrag) {
+  return ((ICE_CHARS.indexOf(ufrag[0]) << 2) | (ICE_CHARS.indexOf(ufrag[1]) >> 4)) & 255;
+}
+
+/* type: 'offer' | 'answer'. info: resultado de parseLocalSdp (más `tag` en la respuesta). */
 function encodeSignal(type, info) {
   const ice = Array.from(info.ufrag + info.pwd, (ch) => {
     const v = ICE_CHARS.indexOf(ch);
@@ -210,7 +219,7 @@ function encodeSignal(type, info) {
     return v;
   });
   const bytes = [
-    ...(type === 'offer' ? [info.ptAudio, info.ptVideo, info.tcc] : []),
+    ...(type === 'offer' ? [info.ptAudio, info.ptVideo, info.tcc] : [info.tag]),
     info.ufrag.length, info.pwd.length, ...packBits(ice, 6),
     ...info.fp,
     ...info.cands.flatMap((c) => [...addrToBytes(c.addr), c.port >> 8, c.port & 255]),
@@ -230,6 +239,7 @@ function decodeSignal(text, type) {
     const info = { passive: letter === 'P', cands: [] };
     let pos = 0;
     if (type === 'offer') [info.ptAudio, info.ptVideo, info.tcc] = [bytes[pos++], bytes[pos++], bytes[pos++]];
+    else info.tag = bytes[pos++];
     const ufragLen = bytes[pos++], pwdLen = bytes[pos++];
     const iceBytes = Math.ceil((ufragLen + pwdLen) * 6 / 8);
     const ice = unpackBits(bytes.slice(pos, pos + iceBytes), 6, ufragLen + pwdLen).map((v) => ICE_CHARS[v]).join('');
@@ -417,6 +427,11 @@ async function describePeer(pc, local, remote) {
   return out.join('\n');
 }
 
+function failReport(pc, finalText) {
+  const who = pc === tx.pc ? 'EMISOR' : 'RECEPTOR';
+  return `[${who}] Estado final:\n${finalText}` + (pc.lastPairs ? `\n\nÚltimo intento antes de fallar:\n${pc.lastPairs}` : '');
+}
+
 const FAIL_HELP = 'No se ha podido establecer la conexión directa entre los dos móviles. Causas habituales: ' +
   'no están en la misma wifi (o uno usa datos móviles), la wifi es de invitados o aísla los dispositivos, ' +
   'o hay una VPN activa en alguno de ellos.';
@@ -486,7 +501,7 @@ async function txNewOffer() {
         // dejando a la vista por qué falló el intento anterior.
         $('dim').hidden = true;
         describePeer(pc, tx.local, tx.remote).then((text) => {
-          $('tx-fail').textContent = text;
+          $('tx-fail').textContent = failReport(pc, text);
           $('tx-fail').hidden = false;
           showError($('tx-error'), (wasConnected ? 'Se ha perdido la conexión con el receptor. ' : FAIL_HELP + ' ') +
             'Se ha generado un código nuevo para volver a emparejar.');
@@ -522,6 +537,11 @@ async function txAcceptAnswer(text) {
   if (tx.busy || !pc || pc.signalingState !== 'have-local-offer') return false;
   const answer = decodeSignal(text, 'answer');
   if (!answer) return false;
+  if (answer.tag !== pairTag(tx.local.ufrag)) {
+    showError($('tx-error'), 'Ese código del receptor es de un intento anterior. En el receptor pulsa «Volver a emparejar» ' +
+      '(o sal y vuelve a entrar) y escanea de nuevo el código de este emisor.');
+    return false;
+  }
   tx.busy = true;
   try {
     await pc.setRemoteDescription({ type: 'answer', sdp: buildRemoteSdp('answer', answer, tx.local) });
@@ -631,7 +651,7 @@ async function rxAcceptOffer(text) {
     if (rx.stopScan) { rx.stopScan(); rx.stopScan = null; }
     stopStream(rx.cam); rx.cam = null;
 
-    rx.local = parseLocalSdp(pc.localDescription.sdp);
+    rx.local = { ...parseLocalSdp(pc.localDescription.sdp), tag: pairTag(offer.ufrag) };
     rx.remote = offer;
     rx.connected = false;
     const code = encodeSignal('answer', rx.local);
@@ -670,7 +690,7 @@ function rxOnState(pc) {
     case 'failed':
       describePeer(pc, rx.local, rx.remote).then((text) => {
         if (pc !== rx.pc) return;
-        $('rx-fail').textContent = text;
+        $('rx-fail').textContent = failReport(pc, text);
         $('rx-fail').hidden = false;
       });
       if (!rx.connected) {
@@ -800,8 +820,14 @@ function init() {
 
   // Panel de diagnóstico: se refresca solo mientras está desplegado.
   setInterval(async () => {
-    if ($('tx-diag-box').open && tx.pc) $('tx-diag').textContent = await describePeer(tx.pc, tx.local, tx.remote);
-    if ($('rx-diag-box').open && rx.pc) $('rx-diag').textContent = await describePeer(rx.pc, rx.local, rx.remote);
+    for (const [side, id] of [[tx, 'tx'], [rx, 'rx']]) {
+      const pc = side.pc;
+      if (!pc) continue;
+      const text = await describePeer(pc, side.local, side.remote);
+      // Al fallar, el navegador descarta las parejas: guardamos la última foto que las tenía.
+      if (text.includes('Pareja ')) pc.lastPairs = text;
+      if ($(id + '-diag-box').open) $(id + '-diag').textContent = text;
+    }
   }, 1000);
   $('rx-mute').onclick = () => {
     const video = $('rx-video');
