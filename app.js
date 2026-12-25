@@ -389,9 +389,41 @@ function iceGatheringDone(pc, timeoutMs = 4000) {
   });
 }
 
+/*
+ * Resumen legible del estado de una conexión, para el panel de diagnóstico y
+ * para explicar un fallo: qué direcciones tenía cada lado y qué parejas probó.
+ */
+async function describePeer(pc, local, remote) {
+  const list = (info) => info && info.cands.length ? info.cands.map((c) => c.addr + ':' + c.port).join(', ') : '(ninguna)';
+  const out = [
+    `Conexión: ${pc.connectionState} · ICE: ${pc.iceConnectionState} · señalización: ${pc.signalingState}`,
+    'Direcciones propias: ' + list(local),
+    'Direcciones del otro móvil: ' + (remote ? list(remote) : '(aún sin código)'),
+  ];
+  try {
+    const stats = await pc.getStats();
+    const byId = {};
+    stats.forEach((r) => { byId[r.id] = r; });
+    const addr = (c) => c ? `${c.address || c.ip || '?'}:${c.port} (${c.candidateType})` : '?';
+    stats.forEach((r) => {
+      if (r.type === 'transport' && r.dtlsState) out.push('DTLS: ' + r.dtlsState);
+      if (r.type !== 'candidate-pair') return;
+      out.push(`Pareja ${addr(byId[r.localCandidateId])} → ${addr(byId[r.remoteCandidateId])}: ${r.state}` +
+        `${r.nominated ? ', elegida' : ''}, peticiones ${r.requestsSent || 0}/${r.responsesReceived || 0} respondidas, ` +
+        `recibidas ${r.requestsReceived || 0}`);
+    });
+  } catch (_) { /* estadísticas no disponibles */ }
+  out.push('Navegador: ' + navigator.userAgent);
+  return out.join('\n');
+}
+
+const FAIL_HELP = 'No se ha podido establecer la conexión directa entre los dos móviles. Causas habituales: ' +
+  'no están en la misma wifi (o uno usa datos móviles), la wifi es de invitados o aísla los dispositivos, ' +
+  'o hay una VPN activa en alguno de ellos.';
+
 /* ───────────────────────── Emisor ───────────────────────── */
 
-const tx = { stream: null, pc: null, local: null, stopScan: null, facing: 'environment', busy: false };
+const tx = { stream: null, pc: null, local: null, remote: null, stopScan: null, facing: 'environment', busy: false };
 
 async function startTx() {
   show('tx');
@@ -430,10 +462,14 @@ async function txNewOffer() {
   // Audio primero y vídeo después: el orden de las secciones del SDP es fijo.
   for (const track of [...tx.stream.getAudioTracks(), ...tx.stream.getVideoTracks()]) pc.addTrack(track, tx.stream);
 
+  let wasConnected = false;
+  tx.remote = null;
   pc.onconnectionstatechange = () => {
     if (pc !== tx.pc) return;
     switch (pc.connectionState) {
       case 'connected':
+        wasConnected = true;
+        $('tx-fail').hidden = true;
         if (tx.stopScan) tx.stopScan();
         $('tx-pair').hidden = true;
         $('tx-manual').hidden = true;
@@ -446,9 +482,16 @@ async function txNewOffer() {
         setStatus($('tx-status'), 'Reconectando…', 'bad');
         break;
       case 'failed':
-        // No hay forma de renegociar sin señalización: volvemos a emparejar.
+        // No hay forma de renegociar sin señalización: volvemos a emparejar,
+        // dejando a la vista por qué falló el intento anterior.
         $('dim').hidden = true;
-        txNewOffer();
+        describePeer(pc, tx.local, tx.remote).then((text) => {
+          $('tx-fail').textContent = text;
+          $('tx-fail').hidden = false;
+          showError($('tx-error'), (wasConnected ? 'Se ha perdido la conexión con el receptor. ' : FAIL_HELP + ' ') +
+            'Se ha generado un código nuevo para volver a emparejar.');
+          txNewOffer();
+        });
         break;
     }
   };
@@ -482,6 +525,7 @@ async function txAcceptAnswer(text) {
   tx.busy = true;
   try {
     await pc.setRemoteDescription({ type: 'answer', sdp: buildRemoteSdp('answer', answer, tx.local) });
+    tx.remote = answer;
     setStatus($('tx-status'), 'Conectando…');
     $('tx-error').hidden = true;
     return true;
@@ -513,7 +557,7 @@ async function txFlipCamera() {
 /* ───────────────────────── Receptor ───────────────────────── */
 
 const rx = {
-  pc: null, cam: null, stopScan: null, busy: false,
+  pc: null, local: null, remote: null, connected: false, cam: null, stopScan: null, busy: false,
   audioCtx: null, meterTimer: null, alarmUntil: 0, threshold: DEFAULT_THRESHOLD_DB,
 };
 
@@ -559,6 +603,8 @@ function rxTeardown() {
   clearInterval(rx.meterTimer); rx.meterTimer = null;
   $('rx-video').srcObject = null;
   $('rx-lost').hidden = true;
+  $('rx-retry').hidden = true;
+  $('rx-fail').hidden = true;
   document.body.classList.remove('alarm', 'lost');
 }
 
@@ -585,7 +631,10 @@ async function rxAcceptOffer(text) {
     if (rx.stopScan) { rx.stopScan(); rx.stopScan = null; }
     stopStream(rx.cam); rx.cam = null;
 
-    const code = encodeSignal('answer', parseLocalSdp(pc.localDescription.sdp));
+    rx.local = parseLocalSdp(pc.localDescription.sdp);
+    rx.remote = offer;
+    rx.connected = false;
+    const code = encodeSignal('answer', rx.local);
     drawQr($('rx-qr'), code);
     $('rx-code').value = code;
     $('rx-scan').hidden = true;
@@ -606,6 +655,7 @@ function rxOnState(pc) {
   if (pc !== rx.pc) return;
   switch (pc.connectionState) {
     case 'connected':
+      rx.connected = true;
       $('rx-answer').hidden = true;
       $('rx-manual').hidden = true;
       $('rx-monitor').hidden = false;
@@ -618,6 +668,20 @@ function rxOnState(pc) {
       setStatus($('rx-status'), 'Reconectando…', 'bad');
       break;
     case 'failed':
+      describePeer(pc, rx.local, rx.remote).then((text) => {
+        if (pc !== rx.pc) return;
+        $('rx-fail').textContent = text;
+        $('rx-fail').hidden = false;
+      });
+      if (!rx.connected) {
+        // Nunca llegó a conectar: no es una pérdida, es un emparejamiento fallido.
+        setStatus($('rx-status'), 'No se pudo conectar', 'bad');
+        $('rx-answer').hidden = true;
+        $('rx-manual').hidden = true;
+        $('rx-retry').hidden = false;
+        showError($('rx-error'), FAIL_HELP);
+        break;
+      }
       // Un vigilabebés mudo sin avisar sería peligroso: la pérdida se ve y se nota.
       setStatus($('rx-status'), 'Conexión perdida', 'bad');
       $('rx-lost').hidden = false;
@@ -732,6 +796,13 @@ function init() {
   };
   $('rx-unmute').onclick = rxPlay;
   $('rx-repair').onclick = rxBeginPairing;
+  $('rx-retry').onclick = rxBeginPairing;
+
+  // Panel de diagnóstico: se refresca solo mientras está desplegado.
+  setInterval(async () => {
+    if ($('tx-diag-box').open && tx.pc) $('tx-diag').textContent = await describePeer(tx.pc, tx.local, tx.remote);
+    if ($('rx-diag-box').open && rx.pc) $('rx-diag').textContent = await describePeer(rx.pc, rx.local, rx.remote);
+  }, 1000);
   $('rx-mute').onclick = () => {
     const video = $('rx-video');
     video.muted = !video.muted;

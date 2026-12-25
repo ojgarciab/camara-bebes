@@ -202,3 +202,15 @@ body.alarm .status { color: #fff; }
   .view { max-width: none; }
   .video-box video { max-height: 70vh; }
 }
+
+.diag {
+  margin: .5rem 0 0;
+  padding: .6rem;
+  background: #0b0e14;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  font: 11px/1.4 ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
