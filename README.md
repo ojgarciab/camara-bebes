@@ -17,6 +17,12 @@ En el emisor, una vez conectado, puedes pasar a **solo audio** (apaga la cámara
 
 En el receptor puedes ajustar el umbral de aviso (la marca blanca del medidor), silenciar el altavoz y pasar a pantalla completa. Si la conexión se pierde, el fondo parpadea en ámbar, el móvil vibra y el receptor intenta reconectar por su cuenta. En horizontal, el medidor y los controles pasan a la derecha del vídeo.
 
+## Aplicación instalable y ajustes
+
+Es una aplicación web instalable: desde la rueda dentada (⚙) → «Instalar aplicación», o desde el menú del navegador («Instalar aplicación» / «Añadir a pantalla de inicio»). Una vez instalada se abre a pantalla completa y funciona sin Internet. Para desinstalarla se usa el sistema (mantener pulsado el icono → «Desinstalar»); una aplicación web no puede desinstalarse a sí misma.
+
+En los ajustes también se elige si el emisor empieza emitiendo vídeo o solo audio, si el receptor arranca con el altavoz activado y si se muestra el botón de **hablar al bebé** (audio bidireccional: la voz sale por el altavoz del emisor; mientras se habla, el altavoz del receptor se silencia para que no se acople). Junto a la rueda dentada, otro botón alterna entre tema automático, claro y oscuro.
+
 ## Limitaciones
 
 - **Misma red local.** Sin STUN/TURN no se atraviesan routers: no funciona con un móvil en la wifi y otro con datos. Tampoco en wifis de invitados que aíslan a los clientes entre sí. Algunos routers aíslan además a los dispositivos wifi entre sí («aislamiento de clientes/AP»): en ese caso el emparejamiento falla y hay que desactivar esa opción o usar el punto de acceso de uno de los móviles.

@@ -5,8 +5,31 @@
   --text: #e8edf5;
   --muted: #9aa7ba;
   --accent: #7fb4ff;
+  --on-accent: #0b0e14;
+  --deep: #0b0e14;
+  --ok: #7be08f;
+  --warn: #ffb36b;
+  --error-bg: #47161b;
+  --error-line: #a3323c;
   --alarm: #d81e2c;
   color-scheme: dark;
+}
+
+/* Tema claro: lo fija app.js en <html data-theme>, según el botón de tema o el sistema. */
+:root[data-theme="light"] {
+  --bg: #f3f5f9;
+  --panel: #ffffff;
+  --line: #cbd3e0;
+  --text: #17202c;
+  --muted: #566274;
+  --accent: #1c66cc;
+  --on-accent: #ffffff;
+  --deep: #e6eaf1;
+  --ok: #17803a;
+  --warn: #b25600;
+  --error-bg: #fde7e9;
+  --error-line: #e0919a;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -42,14 +65,14 @@ body.lost { animation: lost 1s steps(2, jump-none) infinite; }
   gap: .9rem;
 }
 
-h1 { margin: 1.5rem 0 0; font-size: 1.8rem; }
+h1 { margin: 0; font-size: 1.8rem; }
 h2 { margin: .4rem 0 0; font-size: 1.05rem; }
 p { margin: 0; }
 .lead { color: var(--muted); margin-bottom: .5rem; }
 .hint { color: var(--muted); font-size: .9rem; }
 .error {
-  background: #47161b;
-  border: 1px solid #a3323c;
+  background: var(--error-bg);
+  border: 1px solid var(--error-line);
   border-radius: .6rem;
   padding: .7rem .9rem;
 }
@@ -78,8 +101,8 @@ button:active { background: var(--line); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .back { padding: .45rem .8rem; }
 .status { font-size: .9rem; color: var(--muted); text-align: right; }
-.status.ok { color: #7be08f; }
-.status.bad { color: #ffb36b; }
+.status.ok { color: var(--ok); }
+.status.bad { color: var(--warn); }
 body.alarm .status { color: #fff; }
 
 .pair { display: flex; flex-direction: column; gap: .6rem; }
@@ -115,7 +138,7 @@ body.alarm .status { color: #fff; }
   display: block;
   width: 100%;
   margin: .3rem 0 .5rem;
-  background: #0b0e14;
+  background: var(--deep);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: .5rem;
@@ -140,7 +163,7 @@ body.alarm .status { color: #fff; }
   position: absolute;
   inset: auto 1rem 1rem;
   background: var(--accent);
-  color: #0b0e14;
+  color: var(--on-accent);
   border: 0;
   font-weight: 600;
 }
@@ -160,7 +183,7 @@ body.alarm .status { color: #fff; }
 .meter {
   position: relative;
   height: 1.4rem;
-  background: #0b0e14;
+  background: var(--deep);
   border: 1px solid var(--line);
   border-radius: .7rem;
   overflow: hidden;
@@ -217,7 +240,7 @@ body.alarm .status { color: #fff; }
 .diag {
   margin: .5rem 0 0;
   padding: .6rem;
-  background: #0b0e14;
+  background: var(--deep);
   border: 1px solid var(--line);
   border-radius: .5rem;
   font: 11px/1.4 ui-monospace, monospace;
@@ -260,3 +283,40 @@ body.alarm .status { color: #fff; }
   justify-content: center;
   color: var(--muted);
 }
+
+/* ── Cabecera, ajustes y créditos ── */
+.bar h1 { margin: 0; display: flex; align-items: center; gap: .6rem; font-size: 1.5rem; }
+.bar h1 img { border-radius: 22%; }
+#home .bar { margin-top: 1rem; }
+.bar .status { flex: 1; }
+.gear { padding: .3rem .6rem; font-size: 1.35rem; line-height: 1; }
+
+#settings {
+  width: min(92vw, 30rem);
+  max-height: 90vh;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.2rem;
+}
+#settings::backdrop { background: rgba(0, 0, 0, .65); }
+#settings form { display: flex; flex-direction: column; gap: .7rem; }
+#settings h2 { margin: 0; font-size: 1.3rem; }
+#settings h3 { margin: .6rem 0 0; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+#settings button { background: var(--deep); }
+#settings .primary { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 600; margin-top: .6rem; }
+.opt { display: flex; gap: .7rem; align-items: flex-start; cursor: pointer; }
+.opt input { width: 1.3rem; height: 1.3rem; margin-top: .15rem; accent-color: var(--accent); flex: none; }
+.opt small { display: block; color: var(--muted); font-size: .85rem; }
+
+.credits { margin-top: auto; padding-top: 1.5rem; color: var(--muted); font-size: .85rem; text-align: center; }
+.credits a { color: var(--accent); }
+
+#rx-talk.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+
+/* Sobre fondos que siempre son oscuros (vídeo, avisos encima del vídeo) el texto es siempre claro. */
+.lost, .noimg { color: #fff; }
+.noimg small { color: #9aa7ba; }
+.meter-mark { background: var(--text); }
+body.alarm .gear, body.alarm .back { color: var(--text); }

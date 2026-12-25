@@ -11,10 +11,50 @@
 
 const $ = (id) => document.getElementById(id);
 
-const PREFIX = 'CB4';            // versión del formato de los códigos
+const PREFIX = 'CB5';            // versión del formato de los códigos
 const ALARM_HOLD_MS = 2000;      // el fondo sigue resaltado este tiempo tras el último pico
 const METER_FLOOR_DB = -60;      // extremo izquierdo del medidor
 const DEFAULT_THRESHOLD_DB = -30;
+
+/* ───────────────────────── Ajustes ───────────────────────── */
+
+const SETTINGS_KEY = 'ajustes';
+const settings = {
+  video: true,    // emisor: emitir vídeo al empezar (si no, pasa a solo audio tras emparejar)
+  speaker: true,  // receptor: altavoz activado al conectar
+  talk: true,     // receptor: botón para hablarle al bebé (audio bidireccional)
+};
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (_) { /* valores por defecto */ }
+
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (_) { /* modo privado */ }
+}
+
+/* Tema: automático (el del sistema), claro u oscuro. Se aplica cuanto antes para evitar un destello. */
+const THEME_KEY = 'tema';
+const THEMES = {
+  auto: { icon: '◐', label: 'Tema: automático' },
+  light: { icon: '☀', label: 'Tema: claro' },
+  dark: { icon: '☾', label: 'Tema: oscuro' },
+};
+const systemLight = window.matchMedia('(prefers-color-scheme: light)');
+let theme = 'auto';
+try { theme = localStorage.getItem(THEME_KEY) || 'auto'; } catch (_) { /* modo privado */ }
+if (!THEMES[theme]) theme = 'auto';
+
+function applyTheme() {
+  const light = theme === 'light' || (theme === 'auto' && systemLight.matches);
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = light ? '#f3f5f9' : '#10141c';
+  for (const b of document.querySelectorAll('[data-theme-btn]')) {
+    b.textContent = THEMES[theme].icon;
+    b.title = THEMES[theme].label + ' (toca para cambiar)';
+    b.setAttribute('aria-label', THEMES[theme].label);
+  }
+}
+applyTheme();
+systemLight.addEventListener('change', applyTheme);
 
 /* ───────────────────────── Utilidades ───────────────────────── */
 
@@ -92,8 +132,8 @@ setInterval(() => { if (awake.wanted && !awake.lock) keepAwake(); }, 5000);
  *   - las credenciales ICE (ufrag y contraseña),
  *   - la huella del certificado DTLS (32 bytes),
  *   - su dirección y puerto en la red local,
- *   - y, del emisor, qué números usa para Opus, VP8 y la extensión de control
- *     de congestión.
+ *   - y, del emisor, qué números usa para Opus, VP8 y un par de extensiones
+ *     (control de congestión e identificación de pista).
  * Eso es lo que viaja en el QR (unos 65-80 bytes). Con esos datos cada lado
  * reconstruye, a partir de una plantilla fija, el SDP remoto que el navegador
  * exige (ver buildRemoteSdp).
@@ -224,6 +264,7 @@ function parseLocalSdp(sdp) {
     ptAudio: Number(need(/^a=rtpmap:(\d+) opus\/48000/i, 'el códec Opus')),
     ptVideo: Number(need(/^a=rtpmap:(\d+) VP8\/90000/i, 'el códec VP8')),
     tcc: tcc ? Number(tcc[1]) : 0,
+    midExt: Number((find(/^a=extmap:(\d+)(?:\/\w+)? urn:ietf:params:rtp-hdrext:sdes:mid/) || [0, 0])[1]),
     mids: lines.filter((l) => l.startsWith('a=mid:')).map((l) => l.slice(6)),
   };
 }
@@ -245,7 +286,7 @@ function encodeSignal(type, info) {
     return v;
   });
   const bytes = [
-    ...(type === 'offer' ? [info.ptAudio, info.ptVideo, info.tcc] : [info.tag]),
+    ...(type === 'offer' ? [info.ptAudio, info.ptVideo, info.tcc, info.midExt] : [info.tag]),
     info.ufrag.length, info.pwd.length, ...packBits(ice, 6),
     ...info.fp,
     ...info.cands.flatMap((c) => [...addrToBytes(c.addr), c.port >> 8, c.port & 255]),
@@ -264,7 +305,7 @@ function decodeSignal(text, type) {
     const bytes = fromBase32(text.slice(PREFIX.length + 1));
     const info = { passive: letter === 'P', cands: [] };
     let pos = 0;
-    if (type === 'offer') [info.ptAudio, info.ptVideo, info.tcc] = [bytes[pos++], bytes[pos++], bytes[pos++]];
+    if (type === 'offer') [info.ptAudio, info.ptVideo, info.tcc, info.midExt] = [bytes[pos++], bytes[pos++], bytes[pos++], bytes[pos++]];
     else info.tag = bytes[pos++];
     const ufragLen = bytes[pos++], pwdLen = bytes[pos++];
     const iceBytes = Math.ceil((ufragLen + pwdLen) * 6 / 8);
@@ -293,8 +334,9 @@ function decodeSignal(text, type) {
  *   remote: credenciales, huella y direcciones del otro extremo.
  *   media:  números de códec, extensión y `mid` del EMISOR (son los que mandan,
  *           porque es su oferta real la que hay que reflejar).
- * Siempre hay tres secciones en este orden: audio y vídeo, que solo fluyen del
- * emisor al receptor, y un canal de datos de control. `remote.cands` puede
+ * Siempre hay tres secciones en este orden: audio (en ambos sentidos, para
+ * poder hablarle al bebé), vídeo (solo del emisor al receptor) y un canal de
+ * datos de control. `remote.cands` puede
  * estar vacío: la dirección se descubre entonces cuando el otro extremo llama.
  */
 function buildRemoteSdp(type, remote, media) {
@@ -306,10 +348,14 @@ function buildRemoteSdp(type, remote, media) {
     'a=fingerprint:sha-256 ' + remote.fp.map(hex2).join(':').toUpperCase(),
     'a=setup:' + (type === 'offer' ? 'actpass' : remote.passive ? 'passive' : 'active'),
   ];
-  const rtp = ['a=rtcp-mux', type === 'offer' ? 'a=sendonly' : 'a=recvonly'];
+  const audioRtp = ['a=rtcp-mux', 'a=sendrecv'];
+  const videoRtp = ['a=rtcp-mux', type === 'offer' ? 'a=sendonly' : 'a=recvonly'];
   const cands = remote.cands.map((c, i) =>
     `a=candidate:${i + 1} 1 udp ${2113937151 - i} ${c.addr} ${c.port} typ host`);
   const a = media.ptAudio, v = media.ptVideo;
+  // Con esta extensión cada paquete dice a qué sección pertenece; sin ella, el audio de vuelta
+  // (cuya identidad no se conoce de antemano) llegaría al emisor y se descartaría.
+  const midExt = media.midExt ? [`a=extmap:${media.midExt} urn:ietf:params:rtp-hdrext:sdes:mid`] : [];
   return [
     'v=0',
     'o=- 1 1 IN IP4 127.0.0.1',
@@ -318,16 +364,18 @@ function buildRemoteSdp(type, remote, media) {
     'a=group:BUNDLE ' + mids.join(' '),
     `m=audio 9 UDP/TLS/RTP/SAVPF ${a}`,
     ...transport,
-    ...rtp,
+    ...audioRtp,
     'a=mid:' + mids[0],
+    ...midExt,
     `a=rtpmap:${a} opus/48000/2`,
     `a=fmtp:${a} minptime=10;useinbandfec=1`,
     ...cands,
     ...(cands.length ? ['a=end-of-candidates'] : []),
     `m=video 9 UDP/TLS/RTP/SAVPF ${v}`,
     ...transport,
-    ...rtp,
+    ...videoRtp,
     'a=mid:' + mids[1],
+    ...midExt,
     ...(media.tcc ? [`a=extmap:${media.tcc} http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01`] : []),
     `a=rtpmap:${v} VP8/90000`,
     `a=rtcp-fb:${v} goog-remb`,
@@ -558,7 +606,7 @@ function txVideoConstraints() {
 /* Toda conexión del emisor tiene la misma forma: audio, vídeo y canal de control, en ese orden. */
 function txBuildPeer() {
   const pc = newPeer();
-  pc.audioSender = pc.addTransceiver(tx.stream.getAudioTracks()[0] || 'audio', { direction: 'sendonly', streams: [tx.stream] }).sender;
+  pc.audioSender = pc.addTransceiver(tx.stream.getAudioTracks()[0] || 'audio', { direction: 'sendrecv', streams: [tx.stream] }).sender;
   // El vídeo puede estar apagado (solo audio): la sección existe igualmente.
   pc.videoSender = pc.addTransceiver(tx.stream.getVideoTracks()[0] || 'video', { direction: 'sendonly', streams: [tx.stream] }).sender;
   pc.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
@@ -599,6 +647,7 @@ async function txNewOffer() {
   $('tx-paste').value = '';
   setStatus($('tx-status'), 'Generando código…');
 
+  tx.applyStart = true; // los ajustes de arranque se aplican al conectar tras este emparejamiento
   const pc = tx.pc = txBuildPeer();
   txWatch(pc);
   await pc.setLocalDescription(await pc.createOffer());
@@ -660,6 +709,16 @@ function txWatch(pc) {
 function txOnLive() {
   if (tx.stopScan) tx.stopScan();
   if (tx.remote) tx.rxFp = tx.remote.fp;
+  // Lo que llegue por el audio de vuelta (los padres hablando) suena por el altavoz de este móvil.
+  const voice = tx.pc.getReceivers().find((r) => r.track && r.track.kind === 'audio');
+  if (voice) {
+    $('tx-talk').srcObject = new MediaStream([voice.track]);
+    $('tx-talk').play().catch(() => {});
+  }
+  if (tx.applyStart) {
+    tx.applyStart = false;
+    if (!settings.video) txSetVideo(false);
+  }
   $('tx-fail').hidden = true;
   $('tx-pair').hidden = true;
   $('tx-manual').hidden = true;
@@ -948,6 +1007,7 @@ async function rxBeginPairing() {
 
 function rxClosePeer() {
   clearTimeout(rx.retryTimer);
+  rxTalk(false);
   if (rx.pc) { rx.pc.onconnectionstatechange = null; rx.pc.close(); rx.pc = null; }
   clearInterval(rx.meterTimer); rx.meterTimer = null;
   $('rx-video').srcObject = null;
@@ -990,6 +1050,53 @@ async function rxBuildPeer() {
   return pc;
 }
 
+/*
+ * Deja abierto el camino de vuelta del audio (sin enviar nada todavía), para
+ * poder hablarle al bebé más tarde sin renegociar la conexión.
+ */
+function rxPrepareTalk(pc) {
+  const audio = pc.getTransceivers().find((t) => t.receiver.track.kind === 'audio');
+  if (!audio) return;
+  audio.direction = 'sendrecv';
+  pc.talkSender = audio.sender;
+}
+
+function rxSetMuted(muted) {
+  $('rx-video').muted = muted;
+  $('rx-mute').textContent = muted ? 'Activar altavoz' : 'Silenciar altavoz';
+}
+
+/*
+ * Hablar al bebé. Mientras se habla se silencia el altavoz de este móvil: si no,
+ * la voz volvería por el micrófono del emisor y se acoplaría.
+ */
+async function rxTalk(on) {
+  const pc = rx.pc;
+  if (on) {
+    if (!pc || !pc.talkSender || !rx.connected) return;
+    try {
+      rx.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      await pc.talkSender.replaceTrack(rx.mic.getAudioTracks()[0]);
+    } catch (err) {
+      stopStream(rx.mic); rx.mic = null;
+      showError($('rx-error'), err);
+      return;
+    }
+    $('rx-error').hidden = true;
+    rx.mutedBeforeTalk = $('rx-video').muted;
+    rxSetMuted(true);
+  } else {
+    if (!rx.talking) return;
+    if (pc && pc.talkSender) await pc.talkSender.replaceTrack(null).catch(() => {});
+    stopStream(rx.mic); rx.mic = null;
+    rxSetMuted(rx.mutedBeforeTalk);
+  }
+  rx.talking = on;
+  $('rx-talk').classList.toggle('on', on);
+  $('rx-talk').textContent = on ? 'Hablando… toca para terminar' : 'Hablar al bebé';
+  $('rx-mute').disabled = on;
+}
+
 async function rxAcceptOffer(text) {
   if (rx.busy || rx.pc) return false;
   const offer = decodeSignal(text, 'offer');
@@ -998,6 +1105,7 @@ async function rxAcceptOffer(text) {
   try {
     const pc = await rxBuildPeer();
     await pc.setRemoteDescription({ type: 'offer', sdp: buildRemoteSdp('offer', offer, offer) });
+    rxPrepareTalk(pc);
     await pc.setLocalDescription(await pc.createAnswer());
     await iceGatheringDone(pc);
 
@@ -1053,6 +1161,7 @@ async function rxReconnect() {
   try {
     const pc = await rxBuildPeer();
     await pc.setRemoteDescription({ type: 'offer', sdp: buildRemoteSdp('offer', pair, pair) });
+    rxPrepareTalk(pc);
     const answer = await pc.createAnswer();
     // El emisor espera exactamente estas credenciales: se las imponemos a nuestra respuesta.
     const sdp = answer.sdp
@@ -1085,6 +1194,8 @@ function rxOnState(pc) {
   switch (pc.connectionState) {
     case 'connected':
       rx.connected = true;
+      if (!rx.wasLive) rxSetMuted(!settings.speaker); // ajuste de arranque; después manda el botón
+      $('rx-talk').hidden = !settings.talk;
       rx.wasLive = true;
       rx.attempt = 0;
       clearTimeout(rx.retryTimer);
@@ -1232,7 +1343,83 @@ function copyFrom(textarea, button) {
   }
 }
 
+/* ───────────────────────── Ajustes e instalación ───────────────────────── */
+
+let installPrompt = null; // evento con el que el navegador permite ofrecer la instalación
+
+function isInstalled() {
+  return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+
+function refreshInstallUi() {
+  const state = $('app-state');
+  $('app-install').hidden = !installPrompt;
+  if (isInstalled()) {
+    state.textContent = 'Estás usando la aplicación instalada.';
+  } else if (installPrompt) {
+    state.textContent = 'Puedes instalarla para abrirla desde su icono, a pantalla completa y sin barra del navegador.';
+  } else {
+    state.textContent = 'Si ya está instalada, ábrela desde su icono. Si no, y este navegador no muestra el botón de instalar, ' +
+      'usa su menú: «Instalar aplicación» o «Añadir a pantalla de inicio».';
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); // la instalación se ofrece desde Ajustes, no con el aviso automático
+  installPrompt = e;
+  refreshInstallUi();
+});
+window.addEventListener('appinstalled', () => { installPrompt = null; refreshInstallUi(); });
+
+async function resetApp() {
+  if (!confirm('Se olvidarán el emparejamiento y los ajustes, y se cortará la conexión en curso. ¿Continuar?')) return;
+  try { localStorage.clear(); sessionStorage.clear(); } catch (_) { /* modo privado */ }
+  try { indexedDB.deleteDatabase('camara-bebes'); } catch (_) { /* sin IndexedDB */ }
+  try {
+    for (const key of await caches.keys()) await caches.delete(key);
+    for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister();
+  } catch (_) { /* sin service worker */ }
+  location.reload();
+}
+
+function initSettings() {
+  const dialog = $('settings');
+  for (const b of document.querySelectorAll('[data-settings]')) {
+    b.onclick = () => { refreshInstallUi(); dialog.showModal(); };
+  }
+  for (const key of ['video', 'speaker', 'talk']) {
+    const box = $('opt-' + key);
+    box.checked = settings[key];
+    box.onchange = () => {
+      settings[key] = box.checked;
+      saveSettings();
+      if (key === 'talk') {
+        if (!box.checked) rxTalk(false);
+        $('rx-talk').hidden = !box.checked || !rx.wasLive;
+      }
+    };
+  }
+  $('app-install').onclick = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => {});
+    installPrompt = null;
+    refreshInstallUi();
+  };
+  $('app-reset').onclick = resetApp;
+
+  for (const b of document.querySelectorAll('[data-theme-btn]')) {
+    b.onclick = () => {
+      const order = Object.keys(THEMES);
+      theme = order[(order.indexOf(theme) + 1) % order.length];
+      try { localStorage.setItem(THEME_KEY, theme); } catch (_) { /* modo privado */ }
+      applyTheme();
+    };
+  }
+}
+
 function init() {
+  initSettings();
   const supported = window.isSecureContext && navigator.mediaDevices &&
     window.RTCPeerConnection;
   if (!supported) {
@@ -1296,11 +1483,8 @@ function init() {
       if ($(id + '-diag-box').open) $(id + '-diag').textContent = text;
     }
   }, 1000);
-  $('rx-mute').onclick = () => {
-    const video = $('rx-video');
-    video.muted = !video.muted;
-    $('rx-mute').textContent = video.muted ? 'Activar altavoz' : 'Silenciar altavoz';
-  };
+  $('rx-mute').onclick = () => rxSetMuted(!$('rx-video').muted);
+  $('rx-talk').onclick = () => rxTalk(!rx.talking);
   $('rx-thr').oninput = (e) => rxSetThreshold(Number(e.target.value));
 
   const root = document.documentElement;

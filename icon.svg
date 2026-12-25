@@ -1,7 +1,63 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#10141c"/>
-  <rect x="96" y="176" width="232" height="176" rx="32" fill="#7fb4ff"/>
-  <path d="M344 236l88-52v144l-88-52z" fill="#7fb4ff"/>
-  <circle cx="212" cy="264" r="44" fill="#10141c"/>
-  <circle cx="212" cy="264" r="18" fill="#ffd27f"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24365a"/>
+      <stop offset="1" stop-color="#10141c"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#dfe7f5"/>
+      <stop offset=".5" stop-color="#8493ad"/>
+      <stop offset="1" stop-color="#c9d3e6"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".5" cy=".4" r=".65">
+      <stop offset="0" stop-color="#d9f1ff"/>
+      <stop offset="1" stop-color="#6fa8f5"/>
+    </radialGradient>
+    <clipPath id="lens"><circle cx="256" cy="256" r="150"/></clipPath>
+  </defs>
+
+  <!-- Fondo (cubre todo el lienzo para que sirva también como icono adaptable) -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- Objetivo de la cámara -->
+  <circle cx="256" cy="256" r="206" fill="#0a0d13"/>
+  <circle cx="256" cy="256" r="196" fill="url(#metal)"/>
+  <circle cx="256" cy="256" r="182" fill="#151b27"/>
+  <g stroke="#56637d" stroke-width="5" stroke-linecap="round">
+    <path d="M256 82v12M256 418v12M82 256h12M418 256h12M133 133l8.5 8.5M370.500 370.500l8.500 8.500M133 379l8.500-8.500M370.500 141.500l8.500-8.500"/>
+  </g>
+  <circle cx="256" cy="256" r="160" fill="#2b3650"/>
+  <circle cx="256" cy="256" r="150" fill="url(#glass)"/>
+
+  <!-- Bebé -->
+  <g clip-path="url(#lens)">
+    <!-- cuerpo / pelele -->
+    <ellipse cx="256" cy="430" rx="120" ry="70" fill="#ffd27f"/>
+    <!-- orejas -->
+    <circle cx="157" cy="276" r="20" fill="#ffd9bf"/>
+    <circle cx="355" cy="276" r="20" fill="#ffd9bf"/>
+    <circle cx="157" cy="276" r="10" fill="#f7b9a0"/>
+    <circle cx="355" cy="276" r="10" fill="#f7b9a0"/>
+    <!-- cara -->
+    <ellipse cx="256" cy="268" rx="102" ry="96" fill="#ffe3cf"/>
+    <!-- rizo -->
+    <path d="M256 176c-2-26 22-38 34-24 9 11-2 26-14 22" fill="none" stroke="#8a5a3c" stroke-width="10" stroke-linecap="round"/>
+    <!-- ojos -->
+    <ellipse cx="214" cy="266" rx="17" ry="20" fill="#2a2030"/>
+    <ellipse cx="298" cy="266" rx="17" ry="20" fill="#2a2030"/>
+    <circle cx="220" cy="258" r="7" fill="#fff"/>
+    <circle cx="304" cy="258" r="7" fill="#fff"/>
+    <circle cx="208" cy="274" r="3.500" fill="#fff"/>
+    <circle cx="292" cy="274" r="3.500" fill="#fff"/>
+    <!-- mofletes -->
+    <ellipse cx="186" cy="300" rx="20" ry="13" fill="#ff9fae" opacity=".75"/>
+    <ellipse cx="326" cy="300" rx="20" ry="13" fill="#ff9fae" opacity=".75"/>
+    <!-- sonrisa -->
+    <path d="M232 302q24 30 48 0z" fill="#b4435a"/>
+    <path d="M243 314q13 9 26 0q-13 -7 -26 0z" fill="#ff8fa3"/>
+  </g>
+
+  <!-- Reflejo del cristal -->
+  <path d="M146 214a118 118 0 0 1 96-74" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" opacity=".55"/>
+  <circle cx="356" cy="336" r="9" fill="#fff" opacity=".45"/>
 </svg>

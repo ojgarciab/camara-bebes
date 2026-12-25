@@ -7,6 +7,10 @@
   <title>Cámara de bebés</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,7 +19,11 @@
 
   <!-- ───────────── Inicio ───────────── -->
   <main id="home" class="view">
-    <h1>Cámara de bebés</h1>
+    <header class="bar">
+      <h1><img src="icon.svg" alt="" width="44" height="44"> Cámara de bebés</h1>
+      <button class="gear" data-theme-btn aria-label="Tema"></button>
+      <button class="gear" data-settings aria-label="Ajustes" title="Ajustes">⚙</button>
+    </header>
     <p class="lead">Dos móviles en la misma wifi, conectados directamente entre sí.</p>
 
     <button id="btn-tx" class="role">
@@ -29,13 +37,48 @@
 
     <p id="home-error" class="error" hidden></p>
     <p class="hint">Empieza por el emisor. Los móviles se emparejan escaneándose un código QR el uno al otro.</p>
+
+    <footer class="credits">
+      Desarrollado por Óscar Javier García Baudet, publicado bajo licencia de código abierto en
+      <a href="https://github.com/ojgarciab/camara-bebes" target="_blank" rel="noopener">GitHub</a>.
+    </footer>
   </main>
+
+  <!-- ───────────── Ajustes ───────────── -->
+  <dialog id="settings">
+    <form method="dialog">
+      <h2>Ajustes</h2>
+
+      <h3>Aplicación</h3>
+      <p id="app-state" class="hint"></p>
+      <button type="button" id="app-install" hidden>Instalar aplicación</button>
+      <p class="hint">Para desinstalarla, mantén pulsado su icono y elige «Desinstalar» (Android) o «Eliminar app» (iPhone); en un ordenador, menú ⋮ de su ventana → «Desinstalar». Una aplicación web no puede desinstalarse a sí misma.</p>
+
+      <h3>Emisor</h3>
+      <label class="opt"><input type="checkbox" id="opt-video">
+        <span>Emitir vídeo al empezar<small>Si lo desactivas, tras emparejar pasa a solo audio.</small></span></label>
+
+      <h3>Receptor</h3>
+      <label class="opt"><input type="checkbox" id="opt-speaker">
+        <span>Altavoz activado al conectar<small>Si lo desactivas, arranca en silencio y solo avisa con el fondo de la pantalla.</small></span></label>
+      <label class="opt"><input type="checkbox" id="opt-talk">
+        <span>Audio bidireccional<small>Muestra un botón para hablarle al bebé por el altavoz del emisor.</small></span></label>
+
+      <h3>Datos</h3>
+      <button type="button" id="app-reset">Borrar datos guardados</button>
+      <p class="hint">Olvida el emparejamiento, los ajustes y la copia sin conexión de la aplicación.</p>
+
+      <button class="primary">Cerrar</button>
+    </form>
+  </dialog>
 
   <!-- ───────────── Emisor ───────────── -->
   <main id="tx" class="view" hidden>
     <header class="bar">
       <button class="back" data-back>‹ Salir</button>
       <span id="tx-status" class="status">Preparando…</span>
+      <button class="gear" data-theme-btn aria-label="Tema"></button>
+      <button class="gear" data-settings aria-label="Ajustes" title="Ajustes">⚙</button>
     </header>
 
     <section id="tx-pair" class="pair">
@@ -78,6 +121,9 @@
     <p id="tx-tip" class="hint" hidden>Deja este móvil enchufado y con esta página abierta: si se bloquea o cambias de aplicación, la cámara se detiene.</p>
   </main>
 
+  <!-- Voz de los padres, cuando hablan al bebé desde el receptor -->
+  <audio id="tx-talk" autoplay playsinline></audio>
+
   <div id="dim" hidden>
     <p>Emitiendo. Toca para volver a encender la pantalla.</p>
   </div>
@@ -87,6 +133,8 @@
     <header class="bar">
       <button class="back" data-back>‹ Salir</button>
       <span id="rx-status" class="status">Preparando…</span>
+      <button class="gear" data-theme-btn aria-label="Tema"></button>
+      <button class="gear" data-settings aria-label="Ajustes" title="Ajustes">⚙</button>
     </header>
 
     <section id="rx-scan" class="pair">
@@ -143,6 +191,7 @@
       </label>
 
       <div class="actions">
+        <button id="rx-talk" hidden>Hablar al bebé</button>
         <button id="rx-mute">Silenciar altavoz</button>
         <button id="rx-full">Pantalla completa</button>
         <button id="rx-disc">Desconectar</button>

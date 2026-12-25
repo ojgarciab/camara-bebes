@@ -1,11 +1,11 @@
 // Caché para que la aplicación abra sin conexión a Internet una vez visitada.
 // Estrategia: red primero, revalidando siempre con el servidor para no servir
 // una versión antigua tras un despliegue, y caché como respaldo sin conexión.
-const CACHE = 'camara-bebes-v6';
+const CACHE = 'camara-bebes-v7';
 const ASSETS = [
   './', 'index.html', 'style.css', 'app.js',
   'vendor/qrcode.js', 'vendor/jsQR.js',
-  'manifest.webmanifest', 'icon.svg',
+  'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (e) => {
