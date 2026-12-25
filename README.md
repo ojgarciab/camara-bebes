@@ -15,13 +15,13 @@ Si no puedes escanear (por ejemplo, un receptor sin cámara), cada pantalla tien
 
 En el emisor, una vez conectado, puedes pasar a **solo audio** (apaga la cámara y sigue emitiendo el micrófono) y volver al vídeo cuando quieras.
 
-En el receptor puedes ajustar el umbral de aviso (la marca blanca del medidor), silenciar el altavoz y pasar a pantalla completa. Si la conexión se pierde, el fondo parpadea en ámbar y el móvil vibra; hay que volver a emparejar.
+En el receptor puedes ajustar el umbral de aviso (la marca blanca del medidor), silenciar el altavoz y pasar a pantalla completa. Si la conexión se pierde, el fondo parpadea en ámbar, el móvil vibra y el receptor intenta reconectar por su cuenta. En horizontal, el medidor y los controles pasan a la derecha del vídeo.
 
 ## Limitaciones
 
 - **Misma red local.** Sin STUN/TURN no se atraviesan routers: no funciona con un móvil en la wifi y otro con datos. Tampoco en wifis de invitados que aíslan a los clientes entre sí. Algunos routers aíslan además a los dispositivos wifi entre sí («aislamiento de clientes/AP»): en ese caso el emparejamiento falla y hay que desactivar esa opción o usar el punto de acceso de uno de los móviles.
 - **El emisor debe quedarse con la página abierta y la pantalla encendida.** Los navegadores móviles cortan la cámara al bloquear el móvil o cambiar de aplicación. La página mantiene la pantalla activa y ofrece «Apagar pantalla» (fondo negro) para no molestar; conviene dejarlo enchufado.
-- **Hay que emparejar de nuevo** tras cualquier corte, porque no existe un servidor que restablezca la conexión.
+- **La reconexión automática depende de la página del emisor.** El receptor recuerda el emparejamiento y reconecta solo tras un corte de red, una recarga o el cierre del navegador, hasta que se pulse «Desconectar». Pero si es la página del emisor la que se cierra o se recarga, o el emisor cambia de dirección IP, hay que emparejar de nuevo con los códigos QR.
 - No es un dispositivo de seguridad certificado: úsalo como ayuda, no como única supervisión.
 
 ## Dónde alojarla
@@ -38,6 +38,7 @@ Para probar en un ordenador: `python3 -m http.server` y abrir `http://localhost:
 
 - `app.js` crea la conexión `RTCPeerConnection` sin `iceServers`.
 - El QR no lleva el SDP entero (varios kilobytes), sino solo lo imprescindible: credenciales ICE, huella del certificado DTLS, dirección y puerto locales y, en el caso del emisor, tres números de códec y extensión. Son unos 65-80 bytes en base32, que dan un QR de 33-37 módulos de lado. Cada móvil reconstruye el SDP del otro a partir de una plantilla fija (audio Opus y vídeo VP8, solo de emisor a receptor).
+- **Reconexión sin servidor:** mientras hay conexión, el emisor mantiene dos conexiones «en espera» (un puerto abierto con credenciales ya decididas para ambos lados) y le comunica al receptor, por un canal de datos, cómo llamarlas. El receptor guarda esos datos y usa siempre el mismo certificado (en IndexedDB), así que puede volver a entrar sin intercambiar nada. Los detalles están comentados en `app.js`.
 - El emisor lee el QR de respuesta con la misma cámara que está emitiendo.
 - El receptor mide el nivel RMS del audio recibido con Web Audio y lo compara con el umbral.
 - `vendor/` contiene las bibliotecas de QR (generación: qrcode-generator, MIT; lectura cuando el navegador no trae `BarcodeDetector`: jsQR, Apache-2.0).
