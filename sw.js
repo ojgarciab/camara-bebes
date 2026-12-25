@@ -1,6 +1,7 @@
 // Caché para que la aplicación abra sin conexión a Internet una vez visitada.
-// Estrategia: red primero (para recibir actualizaciones) y caché como respaldo.
-const CACHE = 'camara-bebes-v4';
+// Estrategia: red primero, revalidando siempre con el servidor para no servir
+// una versión antigua tras un despliegue, y caché como respaldo sin conexión.
+const CACHE = 'camara-bebes-v5';
 const ASSETS = [
   './', 'index.html', 'style.css', 'app.js',
   'vendor/qrcode.js', 'vendor/jsQR.js',
@@ -23,7 +24,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();

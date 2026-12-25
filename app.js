@@ -11,7 +11,7 @@
 
 const $ = (id) => document.getElementById(id);
 
-const PREFIX = 'CB3';            // versión del formato de los códigos
+const PREFIX = 'CB4';            // versión del formato de los códigos
 const ALARM_HOLD_MS = 2000;      // el fondo sigue resaltado este tiempo tras el último pico
 const METER_FLOOR_DB = -60;      // extremo izquierdo del medidor
 const DEFAULT_THRESHOLD_DB = -30;
@@ -293,20 +293,20 @@ function decodeSignal(text, type) {
  *   remote: credenciales, huella y direcciones del otro extremo.
  *   media:  números de códec, extensión y `mid` del EMISOR (son los que mandan,
  *           porque es su oferta real la que hay que reflejar).
- * Siempre hay dos secciones, audio y vídeo en ese orden, que solo fluyen del
- * emisor al receptor.
+ * Siempre hay tres secciones en este orden: audio y vídeo, que solo fluyen del
+ * emisor al receptor, y un canal de datos de control. `remote.cands` puede
+ * estar vacío: la dirección se descubre entonces cuando el otro extremo llama.
  */
 function buildRemoteSdp(type, remote, media) {
-  const mids = media.mids && media.mids.length === 2 ? media.mids : ['0', '1'];
+  const mids = media.mids && media.mids.length === 3 ? media.mids : ['0', '1', '2'];
   const transport = [
     'c=IN IP4 0.0.0.0',
     'a=ice-ufrag:' + remote.ufrag,
     'a=ice-pwd:' + remote.pwd,
     'a=fingerprint:sha-256 ' + remote.fp.map(hex2).join(':').toUpperCase(),
     'a=setup:' + (type === 'offer' ? 'actpass' : remote.passive ? 'passive' : 'active'),
-    'a=rtcp-mux',
-    type === 'offer' ? 'a=sendonly' : 'a=recvonly',
   ];
+  const rtp = ['a=rtcp-mux', type === 'offer' ? 'a=sendonly' : 'a=recvonly'];
   const cands = remote.cands.map((c, i) =>
     `a=candidate:${i + 1} 1 udp ${2113937151 - i} ${c.addr} ${c.port} typ host`);
   const a = media.ptAudio, v = media.ptVideo;
@@ -318,13 +318,15 @@ function buildRemoteSdp(type, remote, media) {
     'a=group:BUNDLE ' + mids.join(' '),
     `m=audio 9 UDP/TLS/RTP/SAVPF ${a}`,
     ...transport,
+    ...rtp,
     'a=mid:' + mids[0],
     `a=rtpmap:${a} opus/48000/2`,
     `a=fmtp:${a} minptime=10;useinbandfec=1`,
     ...cands,
-    'a=end-of-candidates',
+    ...(cands.length ? ['a=end-of-candidates'] : []),
     `m=video 9 UDP/TLS/RTP/SAVPF ${v}`,
     ...transport,
+    ...rtp,
     'a=mid:' + mids[1],
     ...(media.tcc ? [`a=extmap:${media.tcc} http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01`] : []),
     `a=rtpmap:${v} VP8/90000`,
@@ -333,6 +335,11 @@ function buildRemoteSdp(type, remote, media) {
     `a=rtcp-fb:${v} ccm fir`,
     `a=rtcp-fb:${v} nack`,
     `a=rtcp-fb:${v} nack pli`,
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    ...transport,
+    'a=mid:' + mids[2],
+    'a=sctp-port:5000',
+    'a=max-message-size:262144',
     '',
   ].join('\r\n');
 }
@@ -404,24 +411,39 @@ function startScanner(video, onText) {
 
 /* ───────────────────────── WebRTC común ───────────────────────── */
 
-function newPeer() {
+function newPeer(certificate) {
   // Sin iceServers: solo candidatos de la red local, ningún servidor externo.
-  // max-bundle: un único puerto para audio y vídeo, y por tanto menos datos en el QR.
-  return new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
+  // max-bundle: un único puerto para todo, y por tanto menos datos en el QR.
+  const config = { iceServers: [], bundlePolicy: 'max-bundle' };
+  if (certificate) config.certificates = [certificate];
+  return new RTCPeerConnection(config);
 }
 
-/* El código QR debe contener todos los candidatos: esperamos a tenerlos. */
+/*
+ * Espera a que el navegador conozca sus direcciones locales, que deben ir en
+ * el código. Termina cuando la recopilación acaba, o un instante después de la
+ * primera dirección (algunos navegadores tardan segundos en dar por terminada
+ * la recopilación aunque no vaya a llegar nada más), o al agotar el plazo.
+ */
 function iceGatheringDone(pc, timeoutMs = 4000) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
-    const timer = setTimeout(done, timeoutMs);
+    let timer = setTimeout(done, timeoutMs);
     function done() {
       clearTimeout(timer);
       pc.removeEventListener('icegatheringstatechange', check);
+      pc.removeEventListener('icecandidate', first);
       resolve();
     }
     function check() { if (pc.iceGatheringState === 'complete') done(); }
+    function first(e) {
+      if (!e.candidate) return done();
+      pc.removeEventListener('icecandidate', first);
+      clearTimeout(timer);
+      timer = setTimeout(done, 400);
+    }
     pc.addEventListener('icegatheringstatechange', check);
+    pc.addEventListener('icecandidate', first);
   });
 }
 
@@ -449,6 +471,8 @@ async function describePeer(pc, local, remote) {
         `recibidas ${r.requestsReceived || 0}`);
     });
   } catch (_) { /* estadísticas no disponibles */ }
+  if (pc === tx.pc) out.push('Reconexión automática: ' + (txArmed().length ? 'preparada en ' + txArmed().map((p) => list(p.info)).join(' y ') : 'no preparada'));
+  if (pc === rx.pc) out.push('Reconexión automática: ' + (rx.pairs.length ? 'datos del emisor recordados (' + rx.pairs.map(list).join(' y ') + ')' : 'sin datos'));
   out.push('Pantalla mantenida encendida: ' + (awake.lock ? 'sí' : 'no' + (awake.error ? ' (' + awake.error + ')' : '')));
   out.push('Navegador: ' + navigator.userAgent);
   return out.join('\n');
@@ -463,20 +487,57 @@ const FAIL_HELP = 'No se ha podido establecer la conexión directa entre los dos
   'no están en la misma wifi (o uno usa datos móviles), la wifi es de invitados o aísla los dispositivos, ' +
   'o hay una VPN activa en alguno de ellos.';
 
+/* ───────────────────────── Reconexión sin servidor ─────────────────────────
+ *
+ * Una conexión WebRTC rota no se puede reanudar sin volver a intercambiar
+ * datos, y aquí no hay servidor por el que hacerlo. La solución es dejarlo
+ * todo acordado de antemano, mientras la conexión aún funciona:
+ *
+ *  - El emisor prepara una segunda conexión «en espera»: un puerto abierto con
+ *    sus propias credenciales, y decide también qué credenciales deberá usar
+ *    el receptor. No conoce la dirección del receptor ni la necesita: se queda
+ *    escuchando indefinidamente.
+ *  - Por un canal de datos de la conexión activa envía al receptor esos datos,
+ *    y el receptor los guarda en el almacenamiento del navegador.
+ *  - El receptor usa siempre el mismo certificado (guardado en IndexedDB), así
+ *    que el emisor ya conoce su huella.
+ *
+ * Cuando la conexión se pierde —o el receptor recarga la página o cierra el
+ * navegador— el receptor crea una conexión nueva con las credenciales
+ * acordadas y llama al puerto en espera. Puede intentarlo tantas veces como
+ * haga falta. Al conectar, el emisor prepara otra conexión en espera.
+ *
+ * Límite: todo esto vive en la página del emisor. Si esa página se cierra o
+ * se recarga, o el emisor cambia de dirección IP, hay que emparejar de nuevo.
+ */
+
+function randomIce(length) {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(bytes, (b) => ICE_CHARS[b % 62]).join(''); // solo letras y cifras
+}
+
+function sendCtl(pc, message) {
+  const ch = pc.ctl;
+  const send = () => { try { ch.send(JSON.stringify(message)); } catch (_) { /* canal cerrado */ } };
+  if (ch.readyState === 'open') send();
+  else ch.addEventListener('open', send, { once: true });
+}
+
 /* ───────────────────────── Emisor ───────────────────────── */
 
-const tx = { videoSender: null, stream: null, pc: null, local: null, remote: null, stopScan: null, facing: 'environment', busy: false };
+const tx = {
+  stream: null, facing: 'environment', busy: false, stopScan: null,
+  pc: null,        // conexión activa, o la que se está emparejando
+  local: null, remote: null,
+  standbys: [],    // conexiones en espera para que el receptor reconecte
+  rxFp: null,      // huella del certificado del receptor emparejado
+};
 
 async function startTx() {
   show('tx');
   keepAwake();
   try {
-    tx.stream = await navigator.mediaDevices.getUserMedia({
-      video: txVideoConstraints(),
-      // Sin procesado de voz: queremos oír la habitación tal cual, y que el
-      // nivel no varíe por la ganancia automática.
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
+    tx.stream = await navigator.mediaDevices.getUserMedia({ video: txVideoConstraints(), audio: TX_AUDIO });
   } catch (err) {
     setStatus($('tx-status'), 'Sin cámara', 'bad');
     showError($('tx-error'), err);
@@ -486,17 +547,50 @@ async function startTx() {
   await txNewOffer();
 }
 
+// Sin procesado de voz: queremos oír la habitación tal cual, y que el nivel
+// no varíe por la ganancia automática.
+const TX_AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+
 function txVideoConstraints() {
   return { facingMode: { ideal: tx.facing }, width: { ideal: 1280 }, height: { ideal: 720 } };
 }
 
+/* Toda conexión del emisor tiene la misma forma: audio, vídeo y canal de control, en ese orden. */
+function txBuildPeer() {
+  const pc = newPeer();
+  pc.audioSender = pc.addTransceiver(tx.stream.getAudioTracks()[0] || 'audio', { direction: 'sendonly', streams: [tx.stream] }).sender;
+  // El vídeo puede estar apagado (solo audio): la sección existe igualmente.
+  pc.videoSender = pc.addTransceiver(tx.stream.getVideoTracks()[0] || 'video', { direction: 'sendonly', streams: [tx.stream] }).sender;
+  pc.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
+  return pc;
+}
+
+function txPeers() {
+  return [tx.pc, ...tx.standbys].filter((pc) => pc && pc.connectionState !== 'closed');
+}
+
+function txArmed() {
+  return tx.standbys.filter((pc) => pc.info);
+}
+
+function txClose(pc) {
+  if (!pc) return;
+  pc.onconnectionstatechange = null;
+  pc.close();
+}
+
+/* Emparejamiento manual: genera un código QR nuevo y espera el del receptor. */
 async function txNewOffer() {
   if (tx.stopScan) tx.stopScan();
-  if (tx.pc) { tx.pc.onconnectionstatechange = null; tx.pc.close(); }
-  tx.videoSender = null;
+  txClose(tx.pc);
+  tx.standbys.forEach(txClose);
+  tx.standbys = [];
+  tx.pc = tx.remote = null;
   // Para emparejar hace falta la cámara (lee el QR del receptor), aunque se estuviera en solo audio.
   if (!tx.stream.getVideoTracks().length && !await txSetVideo(true)) return;
+  $('dim').hidden = true;
   $('tx-video').hidden = true;
+  $('tx-repair').hidden = true;
   $('tx-flip').hidden = false;
   $('tx-pair').hidden = false;
   $('tx-manual').hidden = false;
@@ -505,46 +599,8 @@ async function txNewOffer() {
   $('tx-paste').value = '';
   setStatus($('tx-status'), 'Generando código…');
 
-  const pc = tx.pc = newPeer();
-  // Audio primero y vídeo después: el orden de las secciones del SDP es fijo.
-  for (const track of [...tx.stream.getAudioTracks(), ...tx.stream.getVideoTracks()]) pc.addTrack(track, tx.stream);
-  tx.videoSender = pc.getSenders().find((s) => s.track && s.track.kind === 'video') || null;
-
-  let wasConnected = false;
-  tx.remote = null;
-  pc.onconnectionstatechange = () => {
-    if (pc !== tx.pc) return;
-    switch (pc.connectionState) {
-      case 'connected':
-        wasConnected = true;
-        $('tx-fail').hidden = true;
-        if (tx.stopScan) tx.stopScan();
-        $('tx-pair').hidden = true;
-        $('tx-manual').hidden = true;
-        $('tx-error').hidden = true;
-        $('tx-dim').hidden = false;
-        $('tx-video').hidden = false;
-        $('tx-tip').hidden = false;
-        setStatus($('tx-status'), tx.stream.getVideoTracks().length ? 'Emitiendo' : 'Emitiendo solo audio', 'ok');
-        break;
-      case 'disconnected':
-        setStatus($('tx-status'), 'Reconectando…', 'bad');
-        break;
-      case 'failed':
-        // No hay forma de renegociar sin señalización: volvemos a emparejar,
-        // dejando a la vista por qué falló el intento anterior.
-        $('dim').hidden = true;
-        describePeer(pc, tx.local, tx.remote).then((text) => {
-          $('tx-fail').textContent = failReport(pc, text);
-          $('tx-fail').hidden = false;
-          showError($('tx-error'), (wasConnected ? 'Se ha perdido la conexión con el receptor. ' : FAIL_HELP + ' ') +
-            'Se ha generado un código nuevo para volver a emparejar.');
-          txNewOffer();
-        });
-        break;
-    }
-  };
-
+  const pc = tx.pc = txBuildPeer();
+  txWatch(pc);
   await pc.setLocalDescription(await pc.createOffer());
   await iceGatheringDone(pc);
   if (pc !== tx.pc) return;
@@ -564,6 +620,115 @@ async function txNewOffer() {
 
   // La propia cámara que se emite sirve para leer el QR de respuesta.
   tx.stopScan = startScanner($('tx-preview'), txAcceptAnswer);
+}
+
+/* Reacciona a los cambios de estado de la conexión activa. */
+function txWatch(pc) {
+  let wasConnected = pc.connectionState === 'connected';
+  pc.onconnectionstatechange = () => {
+    if (pc !== tx.pc) return;
+    switch (pc.connectionState) {
+      case 'connected':
+        wasConnected = true;
+        txOnLive();
+        break;
+      case 'disconnected':
+        setStatus($('tx-status'), 'Reconectando…', 'bad');
+        break;
+      case 'failed':
+        describePeer(pc, tx.local, tx.remote).then((text) => {
+          if (pc !== tx.pc) return;
+          $('tx-fail').textContent = failReport(pc, text);
+          $('tx-fail').hidden = false;
+          if (wasConnected && txArmed().length) {
+            // El receptor sabe cómo volver: basta con esperarle, sin encender nada en la habitación.
+            setStatus($('tx-status'), 'Esperando a que el receptor reconecte', 'bad');
+            showError($('tx-error'), 'Se ha perdido la conexión con el receptor. Reconectará solo en cuanto pueda; ' +
+              'no hace falta hacer nada en este móvil.');
+            $('tx-repair').hidden = false;
+            return;
+          }
+          showError($('tx-error'), (wasConnected ? 'Se ha perdido la conexión con el receptor. ' : FAIL_HELP + ' ') +
+            'Se ha generado un código nuevo para volver a emparejar.');
+          txNewOffer();
+        });
+        break;
+    }
+  };
+}
+
+function txOnLive() {
+  if (tx.stopScan) tx.stopScan();
+  if (tx.remote) tx.rxFp = tx.remote.fp;
+  $('tx-fail').hidden = true;
+  $('tx-pair').hidden = true;
+  $('tx-manual').hidden = true;
+  $('tx-error').hidden = true;
+  $('tx-repair').hidden = true;
+  $('tx-dim').hidden = false;
+  $('tx-video').hidden = false;
+  $('tx-tip').hidden = false;
+  setStatus($('tx-status'), tx.stream.getVideoTracks().length ? 'Emitiendo' : 'Emitiendo solo audio', 'ok');
+  txAnnounce();
+  txArmStandbys();
+}
+
+const STANDBYS = 2; // dos, para que siempre quede una lista mientras se repone la que se acaba de usar
+
+/* Le cuenta al receptor, por la conexión activa, qué conexiones en espera puede usar. */
+function txAnnounce() {
+  if (!tx.pc || tx.pc.connectionState !== 'connected') return;
+  sendCtl(tx.pc, { standbys: txArmed().map((pc) => ({ ...pc.info, rx: pc.rxIce })) });
+}
+
+function txArmStandbys() {
+  while (tx.standbys.length < STANDBYS) txArmStandby();
+}
+
+/* Prepara una conexión en espera y le cuenta al receptor cómo llegar a ella. */
+async function txArmStandby() {
+  const pc = txBuildPeer();
+  tx.standbys.push(pc);
+  const drop = () => {
+    tx.standbys = tx.standbys.filter((p) => p !== pc);
+    txClose(pc);
+  };
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    await iceGatheringDone(pc);
+    const info = parseLocalSdp(pc.localDescription.sdp);
+    const rxIce = { ufrag: randomIce(4), pwd: randomIce(24) };
+    // Respuesta «adivinada»: credenciales que imponemos al receptor, su huella de siempre y ninguna
+    // dirección (se descubre cuando llame). Sin direcciones, esta conexión espera sin caducar.
+    const answer = { ...rxIce, fp: tx.rxFp, cands: [], passive: false };
+    await pc.setRemoteDescription({ type: 'answer', sdp: buildRemoteSdp('answer', answer, info) });
+    if (!tx.standbys.includes(pc)) return;
+    pc.info = info;
+    pc.rxIce = rxIce;
+    pc.onconnectionstatechange = () => {
+      if (!tx.standbys.includes(pc)) return;
+      if (pc.connectionState === 'connected') {
+        // El receptor ha vuelto por aquí: esta pasa a ser la conexión activa.
+        const old = tx.pc;
+        tx.standbys = tx.standbys.filter((p) => p !== pc);
+        tx.pc = pc;
+        tx.local = info;
+        tx.remote = null;
+        txClose(old);
+        txWatch(pc);
+        txOnLive();
+      } else if (pc.connectionState === 'failed') {
+        // Un intento del receptor se quedó a medias; esta ya no sirve.
+        drop();
+        if (tx.pc && tx.pc.connectionState === 'connected') { txAnnounce(); txArmStandbys(); }
+        else if (!txArmed().length) txNewOffer();
+      }
+    };
+    txAnnounce();
+  } catch (err) {
+    // Navegador que no admite este truco: se seguirá emparejando a mano.
+    drop();
+  }
 }
 
 async function txAcceptAnswer(text) {
@@ -591,17 +756,26 @@ async function txAcceptAnswer(text) {
   }
 }
 
+/* Cambia la pista de vídeo (o la quita, con null) en todas las conexiones del emisor. */
+async function txReplaceVideo(track) {
+  for (const pc of txPeers()) await pc.videoSender.replaceTrack(track);
+}
+
+async function txOpenCamera() {
+  const fresh = (await navigator.mediaDevices.getUserMedia({ video: txVideoConstraints() })).getVideoTracks()[0];
+  tx.stream.addTrack(fresh);
+  await txReplaceVideo(fresh);
+  $('tx-preview').srcObject = tx.stream;
+}
+
 async function txFlipCamera() {
   const old = tx.stream && tx.stream.getVideoTracks()[0];
   if (!old) return;
   tx.facing = tx.facing === 'environment' ? 'user' : 'environment';
   old.stop(); // muchos móviles no permiten abrir dos cámaras a la vez
+  tx.stream.removeTrack(old);
   try {
-    const fresh = (await navigator.mediaDevices.getUserMedia({ video: txVideoConstraints() })).getVideoTracks()[0];
-    tx.stream.removeTrack(old);
-    tx.stream.addTrack(fresh);
-    if (tx.videoSender) await tx.videoSender.replaceTrack(fresh);
-    $('tx-preview').srcObject = tx.stream;
+    await txOpenCamera();
   } catch (err) {
     showError($('tx-error'), err);
   }
@@ -616,14 +790,11 @@ async function txSetVideo(on) {
   const current = tx.stream.getVideoTracks()[0];
   try {
     if (!on && current) {
-      if (tx.videoSender) await tx.videoSender.replaceTrack(null);
+      await txReplaceVideo(null);
       current.stop();
       tx.stream.removeTrack(current);
     } else if (on && !current) {
-      const fresh = (await navigator.mediaDevices.getUserMedia({ video: txVideoConstraints() })).getVideoTracks()[0];
-      tx.stream.addTrack(fresh);
-      if (tx.videoSender) await tx.videoSender.replaceTrack(fresh);
-      $('tx-preview').srcObject = tx.stream;
+      await txOpenCamera();
     }
   } catch (err) {
     showError($('tx-error'), err);
@@ -638,22 +809,97 @@ async function txSetVideo(on) {
   return true;
 }
 
+/*
+ * Al volver de segundo plano el sistema puede haber cerrado la cámara o el
+ * micrófono: se vuelven a abrir y se reenganchan a las conexiones.
+ */
+async function txReviveMedia() {
+  if (!tx.stream) return;
+  try {
+    const video = tx.stream.getVideoTracks()[0];
+    if (video && video.readyState === 'ended') {
+      tx.stream.removeTrack(video);
+      await txOpenCamera();
+    }
+    const audio = tx.stream.getAudioTracks()[0];
+    if (audio && audio.readyState === 'ended') {
+      const fresh = (await navigator.mediaDevices.getUserMedia({ audio: TX_AUDIO })).getAudioTracks()[0];
+      tx.stream.removeTrack(audio);
+      tx.stream.addTrack(fresh);
+      for (const pc of txPeers()) await pc.audioSender.replaceTrack(fresh);
+    }
+  } catch (err) {
+    showError($('tx-error'), err);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') txReviveMedia(); });
+
 /* ───────────────────────── Receptor ───────────────────────── */
 
+const PAIR_KEY = 'emparejamiento';
+
 const rx = {
-  pc: null, local: null, remote: null, connected: false, cam: null, stopScan: null, busy: false,
+  pc: null, local: null, remote: null, cam: null, stopScan: null, busy: false,
+  connected: false,  // la conexión actual está establecida
+  wasLive: false,    // se ha llegado a ver al bebé desde que se abrió esta pantalla
+  pairs: [],         // conexiones en espera del emisor a las que se puede llamar (ver «Reconexión sin servidor»)
+  attempt: 0, retryTimer: null,
+  cert: null, certSaved: false,
   audioCtx: null, meterTimer: null, alarmUntil: 0, threshold: DEFAULT_THRESHOLD_DB,
 };
+
+/* Certificado fijo del receptor, guardado en IndexedDB para que sobreviva al cierre del navegador. */
+async function rxCertificate() {
+  if (rx.cert) return rx.cert;
+  const idb = (mode, fn) => new Promise((resolve, reject) => {
+    const open = indexedDB.open('camara-bebes', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const t = open.result.transaction('kv', mode);
+      const req = fn(t.objectStore('kv'));
+      t.oncomplete = () => resolve(req.result);
+      t.onerror = t.onabort = () => reject(t.error);
+    };
+  });
+  try {
+    const saved = await idb('readonly', (s) => s.get('cert'));
+    if (saved && saved.expires - Date.now() > 7 * 864e5) {
+      rx.certSaved = true;
+      return (rx.cert = saved);
+    }
+  } catch (_) { /* sin IndexedDB: certificado solo para esta sesión */ }
+  rx.cert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256', expires: 365 * 864e5 });
+  try {
+    await idb('readwrite', (s) => s.put(rx.cert, 'cert'));
+    rx.certSaved = true;
+  } catch (_) { rx.certSaved = false; }
+  return rx.cert;
+}
+
+function rxRemember(pairs) {
+  rx.pairs = pairs;
+  // Sin certificado guardado, tras recargar la huella cambiaría y estos datos no servirían.
+  if (!rx.certSaved) return;
+  try { localStorage.setItem(PAIR_KEY, JSON.stringify(pairs)); } catch (_) { /* modo privado */ }
+}
+
+function rxForget() {
+  rx.pairs = [];
+  try { localStorage.removeItem(PAIR_KEY); } catch (_) { /* modo privado */ }
+}
 
 async function startRx() {
   show('rx');
   keepAwake();
-  // Se crea aquí, dentro del gesto del usuario, para que el navegador lo permita.
+  // Dentro de un gesto del usuario queda activo; si no, se activa al primer toque (ver rxPlay).
   const AC = window.AudioContext || window.webkitAudioContext;
   if (AC && !rx.audioCtx) rx.audioCtx = new AC();
-  await rxBeginPairing();
+  if (rx.pairs.length) await rxReconnect();
+  else await rxBeginPairing();
 }
 
+/* Emparejamiento manual: escanear el código del emisor. */
 async function rxBeginPairing() {
   rxTeardown();
   $('rx-scan').hidden = false;
@@ -679,20 +925,48 @@ async function rxBeginPairing() {
   }
 }
 
+function rxClosePeer() {
+  clearTimeout(rx.retryTimer);
+  if (rx.pc) { rx.pc.onconnectionstatechange = null; rx.pc.close(); rx.pc = null; }
+  clearInterval(rx.meterTimer); rx.meterTimer = null;
+  $('rx-video').srcObject = null;
+  $('rx-noimg').hidden = true;
+  rx.frames = -1; rx.still = 0;
+  rx.connected = false;
+  document.body.classList.remove('alarm');
+}
+
 function rxTeardown() {
   if (rx.stopScan) { rx.stopScan(); rx.stopScan = null; }
   stopStream(rx.cam); rx.cam = null;
   $('rx-cam').srcObject = null;
-  if (rx.pc) { rx.pc.onconnectionstatechange = null; rx.pc.close(); rx.pc = null; }
-  clearInterval(rx.meterTimer); rx.meterTimer = null;
-  $('rx-video').srcObject = null;
+  rxClosePeer();
+  rx.wasLive = false;
+  rx.attempt = 0;
   $('rx').classList.remove('live');
-  $('rx-noimg').hidden = true;
-  rx.frames = -1; rx.still = 0;
   $('rx-lost').hidden = true;
+  $('rx-wait').hidden = true;
   $('rx-retry').hidden = true;
   $('rx-fail').hidden = true;
-  document.body.classList.remove('alarm', 'lost');
+  document.body.classList.remove('lost');
+}
+
+/* Conexión nueva del receptor: recibe audio y vídeo, y escucha el canal de control. */
+async function rxBuildPeer() {
+  const pc = newPeer(await rxCertificate());
+  const remote = new MediaStream();
+  pc.ontrack = (e) => {
+    remote.addTrack(e.track);
+    if ($('rx-video').srcObject !== remote) $('rx-video').srcObject = remote;
+    if (e.track.kind === 'audio') rxStartMeter(e.track);
+  };
+  pc.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
+  pc.ctl.onmessage = (e) => {
+    let msg = null;
+    try { msg = JSON.parse(e.data); } catch (_) { return; }
+    if (pc === rx.pc && msg && Array.isArray(msg.standbys)) rxRemember(msg.standbys);
+  };
+  return pc;
 }
 
 async function rxAcceptOffer(text) {
@@ -701,17 +975,12 @@ async function rxAcceptOffer(text) {
   if (!offer) return false;
   rx.busy = true;
   try {
-    const pc = newPeer();
-    const remote = new MediaStream();
-    pc.ontrack = (e) => {
-      remote.addTrack(e.track);
-      if ($('rx-video').srcObject !== remote) $('rx-video').srcObject = remote;
-      if (e.track.kind === 'audio') rxStartMeter(e.track);
-    };
+    const pc = await rxBuildPeer();
     await pc.setRemoteDescription({ type: 'offer', sdp: buildRemoteSdp('offer', offer, offer) });
     await pc.setLocalDescription(await pc.createAnswer());
     await iceGatheringDone(pc);
 
+    rxForget(); // emparejamiento nuevo: lo recordado del anterior ya no vale
     rx.pc = pc;
     pc.onconnectionstatechange = () => rxOnState(pc);
 
@@ -738,14 +1007,75 @@ async function rxAcceptOffer(text) {
   }
 }
 
+/*
+ * Llama a la conexión en espera del emisor con los datos recordados. Se repite
+ * sola (ver rxOnState) hasta conectar o hasta que el usuario pulse «Desconectar».
+ */
+const ATTEMPT_MS = 10000; // si en este tiempo no conecta, se prueba con la siguiente conexión en espera
+
+async function rxReconnect() {
+  if (!rx.pairs.length) return rxBeginPairing();
+  const pairs = rx.pairs;
+  const pair = pairs[rx.attempt % pairs.length];
+  if (rx.stopScan) { rx.stopScan(); rx.stopScan = null; }
+  stopStream(rx.cam); rx.cam = null;
+  rxClosePeer();
+  rx.attempt++;
+  $('rx-scan').hidden = true;
+  $('rx-answer').hidden = true;
+  $('rx-manual').hidden = true;
+  $('rx-retry').hidden = true;
+  $('rx-error').hidden = true;
+  $('rx-wait').hidden = rx.wasLive; // si ya se estaba viendo, el aviso va sobre el vídeo
+  $('rx-wait-info').textContent = 'Intento ' + rx.attempt;
+  setStatus($('rx-status'), 'Reconectando…', 'bad');
+  try {
+    const pc = await rxBuildPeer();
+    await pc.setRemoteDescription({ type: 'offer', sdp: buildRemoteSdp('offer', pair, pair) });
+    const answer = await pc.createAnswer();
+    // El emisor espera exactamente estas credenciales: se las imponemos a nuestra respuesta.
+    const sdp = answer.sdp
+      .replace(/^a=ice-ufrag:.*$/gm, 'a=ice-ufrag:' + pair.rx.ufrag)
+      .replace(/^a=ice-pwd:.*$/gm, 'a=ice-pwd:' + pair.rx.pwd);
+    await pc.setLocalDescription({ type: 'answer', sdp });
+    if (rx.pairs !== pairs && !rx.pairs.includes(pair)) { pc.close(); return; }
+    rx.pc = pc;
+    rx.retryTimer = setTimeout(() => { if (pc === rx.pc && !rx.connected) rxReconnect(); }, ATTEMPT_MS);
+    rx.local = null;
+    rx.remote = pair;
+    pc.onconnectionstatechange = () => rxOnState(pc);
+    rxOnState(pc);
+    // Nuestras direcciones solo hacen falta para el diagnóstico: el emisor las descubre al recibir la llamada.
+    iceGatheringDone(pc).then(() => {
+      try { if (pc === rx.pc) rx.local = parseLocalSdp(pc.localDescription.sdp); } catch (_) { /* sin red por ahora */ }
+    });
+  } catch (err) {
+    // Puede ser pasajero (sin red al arrancar) o definitivo (navegador que no deja fijar las
+    // credenciales). No se olvida el emparejamiento: se sigue intentando y se explica el motivo.
+    if (!rx.pairs.includes(pair)) return;
+    $('rx-wait').hidden = false;
+    $('rx-wait-info').textContent = 'Intento ' + rx.attempt + ' fallido: ' + (err.message || err);
+    rx.retryTimer = setTimeout(rxReconnect, 3000);
+  }
+}
+
 function rxOnState(pc) {
   if (pc !== rx.pc) return;
   switch (pc.connectionState) {
     case 'connected':
       rx.connected = true;
+      rx.wasLive = true;
+      rx.attempt = 0;
+      clearTimeout(rx.retryTimer);
+      // La conexión en espera por la que hemos entrado ya está gastada: se descarta de inmediato,
+      // por si la página se cierra antes de que el emisor mande la lista actualizada.
+      if (rx.pairs.includes(rx.remote)) rxRemember(rx.pairs.filter((p) => p !== rx.remote));
       $('rx').classList.add('live');
       $('rx-answer').hidden = true;
       $('rx-manual').hidden = true;
+      $('rx-wait').hidden = true;
+      $('rx-fail').hidden = true;
+      $('rx-error').hidden = true;
       $('rx-monitor').hidden = false;
       $('rx-lost').hidden = true;
       document.body.classList.remove('lost');
@@ -761,7 +1091,21 @@ function rxOnState(pc) {
         $('rx-fail').textContent = failReport(pc, text);
         $('rx-fail').hidden = false;
       });
-      if (!rx.connected) {
+      if (rx.pairs.length) {
+        if (rx.wasLive) {
+          // Un vigilabebés mudo sin avisar sería peligroso: la pérdida se ve y se nota.
+          $('rx-lost').hidden = false;
+          document.body.classList.remove('alarm');
+          document.body.classList.add('lost');
+          if (rx.connected && navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
+        }
+        rx.connected = false;
+        setStatus($('rx-status'), 'Reconectando…', 'bad');
+        clearTimeout(rx.retryTimer);
+        rx.retryTimer = setTimeout(rxReconnect, 1000);
+        break;
+      }
+      if (!rx.wasLive) {
         // Nunca llegó a conectar: no es una pérdida, es un emparejamiento fallido.
         setStatus($('rx-status'), 'No se pudo conectar', 'bad');
         $('rx-answer').hidden = true;
@@ -770,7 +1114,6 @@ function rxOnState(pc) {
         showError($('rx-error'), FAIL_HELP);
         break;
       }
-      // Un vigilabebés mudo sin avisar sería peligroso: la pérdida se ve y se nota.
       setStatus($('rx-status'), 'Conexión perdida', 'bad');
       $('rx-lost').hidden = false;
       document.body.classList.remove('alarm');
@@ -879,9 +1222,21 @@ function init() {
     return;
   }
 
+  try { rx.pairs = JSON.parse(localStorage.getItem(PAIR_KEY) || '[]'); } catch (_) { rx.pairs = []; }
+  if (!Array.isArray(rx.pairs)) rx.pairs = [];
+  let leftOnPurpose = false;
+  try { leftOnPurpose = sessionStorage.getItem('salir') === '1'; sessionStorage.removeItem('salir'); } catch (_) { /* modo privado */ }
+
   $('btn-tx').onclick = startTx;
   $('btn-rx').onclick = startRx;
-  for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => location.reload();
+  if (rx.pairs.length) $('btn-rx-hint').textContent = 'Reanuda la conexión con el último emisor emparejado.';
+  for (const b of document.querySelectorAll('[data-back]')) {
+    b.onclick = () => {
+      // «Salir» vuelve al inicio sin reanudar sola la recepción (pero sin olvidar el emparejamiento).
+      try { sessionStorage.setItem('salir', '1'); } catch (_) { /* modo privado */ }
+      location.reload();
+    };
+  }
 
   $('tx-flip').onclick = txFlipCamera;
   $('tx-video').onclick = () => txSetVideo(!tx.stream.getVideoTracks().length);
@@ -901,8 +1256,12 @@ function init() {
     }
   };
   $('rx-unmute').onclick = rxPlay;
-  $('rx-repair').onclick = rxBeginPairing;
+  const disconnect = () => { rxForget(); rxBeginPairing(); };
+  $('rx-repair').onclick = disconnect;
+  $('rx-forget').onclick = disconnect;
+  $('rx-disc').onclick = disconnect;
   $('rx-retry').onclick = rxBeginPairing;
+  $('tx-repair').onclick = txNewOffer;
 
   // Panel de diagnóstico: se refresca solo mientras está desplegado.
   setInterval(async () => {
@@ -936,6 +1295,9 @@ function init() {
   let saved = NaN;
   try { saved = Number(localStorage.getItem('umbral') || NaN); } catch (_) { /* modo privado */ }
   rxSetThreshold(Number.isFinite(saved) ? saved : DEFAULT_THRESHOLD_DB);
+
+  // Si se cerró el navegador o se recargó por error, el receptor retoma solo donde estaba.
+  if (rx.pairs.length && !leftOnPurpose) startRx();
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

@@ -24,7 +24,7 @@
     </button>
     <button id="btn-rx" class="role">
       <strong>Receptor</strong>
-      <span>Este móvil se queda contigo y muestra imagen y sonido.</span>
+      <span id="btn-rx-hint">Este móvil se queda contigo y muestra imagen y sonido.</span>
     </button>
 
     <p id="home-error" class="error" hidden></p>
@@ -54,6 +54,7 @@
       <button id="tx-flip">Cambiar de cámara</button>
       <button id="tx-video" hidden>Solo audio (apagar cámara)</button>
       <button id="tx-dim" hidden>Apagar pantalla</button>
+      <button id="tx-repair" hidden>Emparejar de nuevo con código QR</button>
     </div>
 
     <details id="tx-manual" class="manual">
@@ -99,6 +100,13 @@
       <p class="hint">La imagen aparecerá aquí sola en cuanto el emisor lo lea.</p>
     </section>
 
+    <section id="rx-wait" class="pair" hidden>
+      <h2>Reconectando con el emisor…</h2>
+      <p class="hint">Este móvil recuerda el último emparejamiento y seguirá intentándolo hasta que pulses «Desconectar». El emisor debe seguir con la página abierta y en la misma red.</p>
+      <p id="rx-wait-info" class="hint"></p>
+      <button id="rx-forget">Desconectar y emparejar de nuevo</button>
+    </section>
+
     <details id="rx-manual" class="manual">
       <summary>¿No puedes escanear? Usa códigos de texto</summary>
       <label>Código del emisor
@@ -118,7 +126,8 @@
         <button id="rx-unmute" class="overlay-btn" hidden>Toca para activar el sonido</button>
         <div id="rx-lost" class="lost" hidden>
           <strong>Conexión perdida</strong>
-          <button id="rx-repair">Volver a emparejar</button>
+          <span>Reconectando…</span>
+          <button id="rx-repair">Desconectar y emparejar de nuevo</button>
         </div>
       </div>
 
@@ -136,6 +145,7 @@
       <div class="actions">
         <button id="rx-mute">Silenciar altavoz</button>
         <button id="rx-full">Pantalla completa</button>
+        <button id="rx-disc">Desconectar</button>
       </div>
       </div>
     </section>
