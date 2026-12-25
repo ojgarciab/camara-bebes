@@ -28,7 +28,7 @@ Los navegadores solo dan acceso a la cámara en páginas servidas por **HTTPS** 
 
 ### GitHub Pages
 
-El flujo `.github/workflows/pages.yml` publica el repositorio tal cual (no hay paso de compilación y todas las rutas son relativas) cada vez que se sube algo a `master`. Requiere tener **Settings → Pages → Source: GitHub Actions**. La aplicación queda en `https://ojgarciab.github.io/camara-bebes/`.
+El flujo `.github/workflows/pages.yml` publica el repositorio tal cual (no hay paso de compilación y todas las rutas son relativas) cada vez que se sube algo a `master`. Requiere tener **Settings → Pages → Source: GitHub Actions**. La aplicación queda en <https://camara-bebe.linaresdigital.com/> (dominio propio configurado en los ajustes de Pages).
 
 Para probar en un ordenador: `python3 -m http.server` y abrir `http://localhost:8000` en dos pestañas.
 
