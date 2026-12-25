@@ -21,8 +21,8 @@ const DEFAULT_THRESHOLD_DB = -30;
 const SETTINGS_KEY = 'ajustes';
 const settings = {
   video: true,    // emisor: emitir vídeo al empezar (si no, pasa a solo audio tras emparejar)
-  speaker: true,  // receptor: altavoz activado al conectar
-  talk: true,     // receptor: botón para hablarle al bebé (audio bidireccional)
+  talk: true,     // receptor: botón de pulsar para hablarle al bebé (audio bidireccional)
+  duck: 6,        // receptor: dB que se atenúa el sonido del bebé mientras se le habla (0 a 18)
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (_) { /* valores por defecto */ }
 
@@ -1008,6 +1008,7 @@ async function rxBeginPairing() {
 function rxClosePeer() {
   clearTimeout(rx.retryTimer);
   rxTalk(false);
+  rxReleaseMic();
   if (rx.pc) { rx.pc.onconnectionstatechange = null; rx.pc.close(); rx.pc = null; }
   clearInterval(rx.meterTimer); rx.meterTimer = null;
   $('rx-video').srcObject = null;
@@ -1067,34 +1068,54 @@ function rxSetMuted(muted) {
 }
 
 /*
- * Hablar al bebé. Mientras se habla se silencia el altavoz de este móvil: si no,
- * la voz volvería por el micrófono del emisor y se acoplaría.
+ * Pulsar para hablar: mientras el botón está pulsado, el micrófono de este móvil
+ * se envía al emisor. El sonido del bebé no se corta, pero se atenúa los dB
+ * configurados para que la propia voz no vuelva amplificada por el altavoz.
  */
+const MIC_IDLE_MS = 30000; // el micrófono se suelta si pasa este tiempo sin hablar
+
 async function rxTalk(on) {
+  rx.wantTalk = on;
   const pc = rx.pc;
+  const video = $('rx-video');
   if (on) {
     if (!pc || !pc.talkSender || !rx.connected) return;
+    clearTimeout(rx.micTimer);
     try {
-      rx.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Se abre la primera vez y se conserva un rato, para que las siguientes pulsaciones sean inmediatas.
+      if (!rx.mic) rx.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Si se soltó el botón mientras el navegador pedía permiso, no se llega a emitir.
+      if (!rx.wantTalk || pc !== rx.pc) return rxReleaseMicLater();
       await pc.talkSender.replaceTrack(rx.mic.getAudioTracks()[0]);
     } catch (err) {
-      stopStream(rx.mic); rx.mic = null;
+      rxReleaseMic();
       showError($('rx-error'), err);
       return;
     }
     $('rx-error').hidden = true;
-    rx.mutedBeforeTalk = $('rx-video').muted;
-    rxSetMuted(true);
+    try { video.volume = 10 ** (-settings.duck / 20); } catch (_) { /* iOS no permite cambiar el volumen */ }
+    rx.talking = true;
   } else {
-    if (!rx.talking) return;
-    if (pc && pc.talkSender) await pc.talkSender.replaceTrack(null).catch(() => {});
-    stopStream(rx.mic); rx.mic = null;
-    rxSetMuted(rx.mutedBeforeTalk);
+    if (rx.talking) {
+      rx.talking = false;
+      if (pc && pc.talkSender) pc.talkSender.replaceTrack(null).catch(() => {});
+      try { video.volume = 1; } catch (_) { /* ídem */ }
+    }
+    rxReleaseMicLater();
   }
-  rx.talking = on;
-  $('rx-talk').classList.toggle('on', on);
-  $('rx-talk').textContent = on ? 'Hablando… toca para terminar' : 'Hablar al bebé';
-  $('rx-mute').disabled = on;
+  $('rx-talk').classList.toggle('on', rx.talking);
+  $('rx-talk').textContent = rx.talking ? 'Hablando…' : 'Mantén pulsado para hablar';
+}
+
+function rxReleaseMic() {
+  clearTimeout(rx.micTimer);
+  stopStream(rx.mic);
+  rx.mic = null;
+}
+
+function rxReleaseMicLater() {
+  clearTimeout(rx.micTimer);
+  rx.micTimer = setTimeout(rxReleaseMic, MIC_IDLE_MS);
 }
 
 async function rxAcceptOffer(text) {
@@ -1194,7 +1215,6 @@ function rxOnState(pc) {
   switch (pc.connectionState) {
     case 'connected':
       rx.connected = true;
-      if (!rx.wasLive) rxSetMuted(!settings.speaker); // ajuste de arranque; después manda el botón
       $('rx-talk').hidden = !settings.talk;
       rx.wasLive = true;
       rx.attempt = 0;
@@ -1387,7 +1407,7 @@ function initSettings() {
   for (const b of document.querySelectorAll('[data-settings]')) {
     b.onclick = () => { refreshInstallUi(); dialog.showModal(); };
   }
-  for (const key of ['video', 'speaker', 'talk']) {
+  for (const key of ['video', 'talk']) {
     const box = $('opt-' + key);
     box.checked = settings[key];
     box.onchange = () => {
@@ -1399,6 +1419,17 @@ function initSettings() {
       }
     };
   }
+  const duck = $('opt-duck');
+  const showDuck = () => { $('opt-duck-out').textContent = settings.duck ? '−' + settings.duck + ' dB' : '0 dB (sin atenuar)'; };
+  settings.duck = Number.isFinite(Number(settings.duck)) ? Math.min(18, Math.max(0, Number(settings.duck))) : 6;
+  duck.value = settings.duck;
+  showDuck();
+  duck.oninput = () => {
+    settings.duck = Number(duck.value);
+    saveSettings();
+    showDuck();
+  };
+
   $('app-install').onclick = async () => {
     if (!installPrompt) return;
     installPrompt.prompt();
@@ -1484,7 +1515,18 @@ function init() {
     }
   }, 1000);
   $('rx-mute').onclick = () => rxSetMuted(!$('rx-video').muted);
-  $('rx-talk').onclick = () => rxTalk(!rx.talking);
+  // Pulsar para hablar: se habla solo mientras el dedo (o el ratón, o la barra espaciadora) sigue en el botón.
+  const talkBtn = $('rx-talk');
+  talkBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { talkBtn.setPointerCapture(e.pointerId); } catch (_) { /* puntero ya liberado */ }
+    rxTalk(true);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) talkBtn.addEventListener(type, () => rxTalk(false));
+  talkBtn.addEventListener('contextmenu', (e) => e.preventDefault()); // la pulsación larga no debe abrir un menú
+  talkBtn.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) rxTalk(true); });
+  talkBtn.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') rxTalk(false); });
+  window.addEventListener('blur', () => rxTalk(false));
   $('rx-thr').oninput = (e) => rxSetThreshold(Number(e.target.value));
 
   const root = document.documentElement;

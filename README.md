@@ -21,7 +21,7 @@ En el receptor puedes ajustar el umbral de aviso (la marca blanca del medidor), 
 
 Es una aplicación web instalable: desde la rueda dentada (⚙) → «Instalar aplicación», o desde el menú del navegador («Instalar aplicación» / «Añadir a pantalla de inicio»). Una vez instalada se abre a pantalla completa y funciona sin Internet. Para desinstalarla se usa el sistema (mantener pulsado el icono → «Desinstalar»); una aplicación web no puede desinstalarse a sí misma.
 
-En los ajustes también se elige si el emisor empieza emitiendo vídeo o solo audio, si el receptor arranca con el altavoz activado y si se muestra el botón de **hablar al bebé** (audio bidireccional: la voz sale por el altavoz del emisor; mientras se habla, el altavoz del receptor se silencia para que no se acople). Junto a la rueda dentada, otro botón alterna entre tema automático, claro y oscuro.
+En los ajustes también se elige si el emisor empieza emitiendo vídeo o solo audio, y si se muestra el botón de **pulsar para hablar** al bebé (audio bidireccional: mientras se mantiene pulsado, la voz sale por el altavoz del emisor, y el sonido del bebé se atenúa entre 0 y 18 dB (6 por defecto, configurable) en lugar de cortarse). Junto a la rueda dentada, otro botón alterna entre tema automático, claro y oscuro.
 
 ## Limitaciones
 

@@ -56,13 +56,15 @@
 
       <h3>Emisor</h3>
       <label class="opt"><input type="checkbox" id="opt-video">
-        <span>Emitir vídeo al empezar<small>Si lo desactivas, tras emparejar pasa a solo audio.</small></span></label>
+        <span>Arrancar con vídeo<small>Si lo desactivas, tras emparejar el emisor pasa a solo audio.</small></span></label>
 
       <h3>Receptor</h3>
-      <label class="opt"><input type="checkbox" id="opt-speaker">
-        <span>Altavoz activado al conectar<small>Si lo desactivas, arranca en silencio y solo avisa con el fondo de la pantalla.</small></span></label>
       <label class="opt"><input type="checkbox" id="opt-talk">
-        <span>Audio bidireccional<small>Muestra un botón para hablarle al bebé por el altavoz del emisor.</small></span></label>
+        <span>Audio bidireccional<small>Muestra un botón de pulsar para hablar: mientras lo mantienes pulsado, tu voz sale por el altavoz del emisor.</small></span></label>
+      <label class="opt-range">
+        <span>Atenuación del sonido del bebé mientras hablas <output id="opt-duck-out"></output></span>
+        <input type="range" id="opt-duck" min="0" max="18" step="1">
+      </label>
 
       <h3>Datos</h3>
       <button type="button" id="app-reset">Borrar datos guardados</button>
@@ -191,7 +193,7 @@
       </label>
 
       <div class="actions">
-        <button id="rx-talk" hidden>Hablar al bebé</button>
+        <button id="rx-talk" hidden>Mantén pulsado para hablar</button>
         <button id="rx-mute">Silenciar altavoz</button>
         <button id="rx-full">Pantalla completa</button>
         <button id="rx-disc">Desconectar</button>
