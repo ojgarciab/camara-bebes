@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10141c">
+  <title>Cámara de bebés</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ───────────── Inicio ───────────── -->
+  <main id="home" class="view">
+    <h1>Cámara de bebés</h1>
+    <p class="lead">Dos móviles en la misma wifi, conectados directamente entre sí.</p>
+
+    <button id="btn-tx" class="role">
+      <strong>Emisor</strong>
+      <span>Este móvil se queda con el bebé y envía cámara y micrófono.</span>
+    </button>
+    <button id="btn-rx" class="role">
+      <strong>Receptor</strong>
+      <span>Este móvil se queda contigo y muestra imagen y sonido.</span>
+    </button>
+
+    <p id="home-error" class="error" hidden></p>
+    <p class="hint">Empieza por el emisor. Los móviles se emparejan escaneándose un código QR el uno al otro.</p>
+  </main>
+
+  <!-- ───────────── Emisor ───────────── -->
+  <main id="tx" class="view" hidden>
+    <header class="bar">
+      <button class="back" data-back>‹ Salir</button>
+      <span id="tx-status" class="status">Preparando…</span>
+    </header>
+
+    <section id="tx-pair" class="pair">
+      <h2>1. Escanea este código con el receptor</h2>
+      <div class="qr-box"><canvas id="tx-qr" class="qr"></canvas></div>
+
+      <h2>2. Enseña a esta cámara el código del receptor</h2>
+      <p class="hint">Cuando el receptor muestre su código, apunta esta cámara hacia su pantalla.</p>
+    </section>
+
+    <div class="preview-box">
+      <video id="tx-preview" autoplay playsinline muted></video>
+    </div>
+
+    <div class="actions">
+      <button id="tx-flip">Cambiar de cámara</button>
+      <button id="tx-dim" hidden>Apagar pantalla</button>
+    </div>
+
+    <details id="tx-manual" class="manual">
+      <summary>¿No puedes escanear? Usa códigos de texto</summary>
+      <label>Código de este emisor
+        <textarea id="tx-code" readonly rows="3"></textarea>
+      </label>
+      <button id="tx-copy">Copiar</button>
+      <label>Código del receptor
+        <textarea id="tx-paste" rows="3" placeholder="Pega aquí el código del receptor"></textarea>
+      </label>
+      <button id="tx-use">Conectar</button>
+    </details>
+
+    <p id="tx-error" class="error" hidden></p>
+    <p id="tx-tip" class="hint" hidden>Deja este móvil enchufado y con esta página abierta: si se bloquea o cambias de aplicación, la cámara se detiene.</p>
+  </main>
+
+  <div id="dim" hidden>
+    <p>Emitiendo. Toca para volver a encender la pantalla.</p>
+  </div>
+
+  <!-- ───────────── Receptor ───────────── -->
+  <main id="rx" class="view" hidden>
+    <header class="bar">
+      <button class="back" data-back>‹ Salir</button>
+      <span id="rx-status" class="status">Preparando…</span>
+    </header>
+
+    <section id="rx-scan" class="pair">
+      <h2>1. Escanea el código del emisor</h2>
+      <div class="preview-box"><video id="rx-cam" autoplay playsinline muted></video></div>
+    </section>
+
+    <section id="rx-answer" class="pair" hidden>
+      <h2>2. Enseña este código a la cámara del emisor</h2>
+      <div class="qr-box"><canvas id="rx-qr" class="qr"></canvas></div>
+      <p class="hint">La imagen aparecerá aquí sola en cuanto el emisor lo lea.</p>
+    </section>
+
+    <details id="rx-manual" class="manual">
+      <summary>¿No puedes escanear? Usa códigos de texto</summary>
+      <label>Código del emisor
+        <textarea id="rx-paste" rows="3" placeholder="Pega aquí el código del emisor"></textarea>
+      </label>
+      <button id="rx-use">Usar código</button>
+      <label>Código de este receptor
+        <textarea id="rx-code" readonly rows="3"></textarea>
+      </label>
+      <button id="rx-copy">Copiar</button>
+    </details>
+
+    <section id="rx-monitor" hidden>
+      <div class="video-box">
+        <video id="rx-video" autoplay playsinline></video>
+        <button id="rx-unmute" class="overlay-btn" hidden>Toca para activar el sonido</button>
+        <div id="rx-lost" class="lost" hidden>
+          <strong>Conexión perdida</strong>
+          <button id="rx-repair">Volver a emparejar</button>
+        </div>
+      </div>
+
+      <div class="meter" aria-hidden="true">
+        <div id="rx-level" class="meter-level"></div>
+        <div id="rx-mark" class="meter-mark"></div>
+      </div>
+
+      <label class="threshold">
+        <span>Umbral de aviso <output id="rx-thr-out"></output></span>
+        <input id="rx-thr" type="range" min="-60" max="-5" step="1">
+      </label>
+
+      <div class="actions">
+        <button id="rx-mute">Silenciar altavoz</button>
+        <button id="rx-full">Pantalla completa</button>
+      </div>
+    </section>
+
+    <p id="rx-error" class="error" hidden></p>
+  </main>
+
+  <script src="vendor/qrcode.js"></script>
+  <script src="vendor/jsQR.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
